@@ -184,4 +184,4 @@ jobs:
             echo "PROD_HEALTHCHECK_URL secret must be set."
             exit 1
           fi
-          curl --fail --show-error --silent --max-time 15 "${PROD_HEALTHCHECK_URL}" > /dev/null
+          curl --fail --show-error --silent --max-time 15 --retry 12 --retry-delay 10 --retry-all-errors "${PROD_HEALTHCHECK_URL}" > /dev/null
