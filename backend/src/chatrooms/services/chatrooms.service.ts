@@ -68,7 +68,7 @@ export class ChatroomsService {
     file?: Express.Multer.File,
   ) {
     const chatroom = await this.getOwnedChatroomOrThrow(scope, id);
-    const modelSettings = await this.modelSettings(dto);
+    const modelSettings = await this.modelSettings(dto, chatroom.chatModel);
 
     let profileImageUrl = chatroom.profileImageUrl;
     if (file) {
@@ -162,8 +162,16 @@ export class ChatroomsService {
   }
 
   /** Only the settings the request sent; null resets one to the default. */
-  private async modelSettings(dto: BuddyModelSettingsDto) {
-    if (dto.chatModel && !(await this.modelCatalog.isInstalled(dto.chatModel)))
+  private async modelSettings(
+    dto: BuddyModelSettingsDto,
+    currentModel?: string | null,
+  ) {
+    // A model saved earlier and since removed can stay; the reply falls back.
+    if (
+      dto.chatModel &&
+      dto.chatModel !== currentModel &&
+      !(await this.modelCatalog.isInstalled(dto.chatModel))
+    )
       throw new BadRequestException(
         `Model "${dto.chatModel}" is not installed on this server.`,
       );

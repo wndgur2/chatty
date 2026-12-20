@@ -55,6 +55,17 @@ function addLocalDays(date: Date, days: number, zone: string): Date {
   return new Date(next.getTime() + drift * 60000);
 }
 
+/** A weekday schedule picked for Sat/Sun starts on the next weekday. */
+export function firstSendAt(sendAt: Date, repeat: string, zone: string): Date {
+  let first = sendAt;
+  while (
+    repeat === 'weekdays' &&
+    ['Sat', 'Sun'].includes(weekdayIn(first, zone))
+  )
+    first = addLocalDays(first, 1, zone);
+  return first;
+}
+
 /**
  * The next send time after `now` for a repeating schedule, or null when it
  * does not repeat. Skips missed runs (e.g. the server was down) so a

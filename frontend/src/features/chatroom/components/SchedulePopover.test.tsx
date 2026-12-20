@@ -38,9 +38,11 @@ describe('SchedulePopover', () => {
   })
 
   it('shows the server error and stays open', async () => {
-    const onSchedule = vi
-      .fn()
-      .mockRejectedValue(new Error('A chat can have up to 20 scheduled messages.'))
+    const onSchedule = vi.fn().mockRejectedValue(
+      Object.assign(new Error('Request failed with status code 400'), {
+        response: { data: { message: 'A chat can have up to 20 scheduled messages.' } },
+      }),
+    )
     render(<SchedulePopover message="hi" onSchedule={onSchedule} />)
     fireEvent.click(screen.getByRole('button', { name: 'Schedule message' }))
     fireEvent.change(screen.getByLabelText('Date and time'), {
@@ -50,6 +52,24 @@ describe('SchedulePopover', () => {
 
     expect(await screen.findByText(/up to 20 scheduled/)).toBeTruthy()
     expect(screen.getByRole('dialog')).toBeTruthy()
+  })
+
+  it('schedules on Enter instead of sending the composer form', async () => {
+    const onSchedule = vi.fn().mockResolvedValue(undefined)
+    const onSend = vi.fn((e: React.FormEvent) => e.preventDefault())
+    render(
+      <form onSubmit={onSend}>
+        <SchedulePopover message="Pay rent" onSchedule={onSchedule} />
+        <button type="submit">Send</button>
+      </form>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule message' }))
+    const input = screen.getByLabelText('Date and time')
+    fireEvent.change(input, { target: { value: '2099-01-05T09:00' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    await waitFor(() => expect(onSchedule).toHaveBeenCalled())
+    expect(onSend).not.toHaveBeenCalled()
   })
 
   it('closes on Escape', () => {

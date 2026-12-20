@@ -484,10 +484,10 @@ Send `""` to reset a field to the default. A model that is not installed is reje
 
 ## Scheduled messages
 
-The server sends a scheduled message as the user at `sendAt`, the buddy replies, and a push notification goes out when the reply is ready. Open chats get the user message through the `user_message_created` socket event (`{ chatroomId, message }`).
+The server sends a scheduled message as the user at `sendAt`, the buddy replies, and a push notification goes out when the reply is ready. Open chats hear about it through the `user_message_created` socket event (`{ chatroomId, messageId }`, no text) and reload the messages. If the buddy is still replying in that chat, the send waits for the next 10-second tick.
 
 - `GET /api/chatrooms/:id/scheduled-messages` lists pending ones, soonest first.
-- `POST /api/chatrooms/:id/scheduled-messages` with `{ "content": "...", "sendAt": "2026-12-21T00:00:00Z", "repeat": "none|daily|weekdays|weekly", "timezone": "Asia/Seoul" }`. `sendAt` must be in the future and within a year; up to 20 per chat.
+- `POST /api/chatrooms/:id/scheduled-messages` with `{ "content": "...", "sendAt": "2026-12-21T00:00:00Z", "repeat": "none|daily|weekdays|weekly", "timezone": "Asia/Seoul" }`. `sendAt` must carry `Z` or an offset, be in the future and within a year; up to 20 per chat. A weekday schedule picked for Saturday or Sunday starts on Monday.
 - `DELETE /api/chatrooms/:id/scheduled-messages/:scheduledId` cancels one (204).
 
-A one-off is removed once sent; a repeating one moves to its next time (same local time of day in `timezone`, weekends skipped for `weekdays`). Missed runs while the server was down are sent once, not once per missed day.
+A one-off is removed once sent (a failed send is retried a minute later); a repeating one moves to its next time (same local time of day in `timezone`, weekends skipped for `weekdays`). Missed runs while the server was down are sent once, not once per missed day.

@@ -7,6 +7,7 @@ import type { UpdateChatroomRequest, Chatroom } from '../../../types/api'
 import { useProfileImageInput } from '../../chatrooms/hooks/useProfileImageInput'
 import BuddyModelSettingsFields from '../../chatrooms/components/BuddyModelSettingsFields'
 import { modelSettingsOf, sameModelSettings } from '../../chatrooms/lib/modelSettings'
+import { apiErrorMessage } from '../../connectors/lib/connectorUi'
 
 export interface EditChatroomModalProps {
   isOpen: boolean
@@ -43,14 +44,28 @@ export default function EditChatroomModal({
         return { error: 'Name and base prompt are required.' }
       }
 
-      await Promise.resolve(
-        onSubmit(chatroom.id, {
-          name: nextName,
-          basePrompt: nextBasePrompt,
-          ...(profileImage && { profileImage }),
-          ...(modelChanged && modelSettings),
-        }),
-      )
+      const saved = modelSettingsOf(chatroom)
+      try {
+        await Promise.resolve(
+          onSubmit(chatroom.id, {
+            name: nextName,
+            basePrompt: nextBasePrompt,
+            ...(profileImage && { profileImage }),
+            // Only the settings that changed.
+            ...(modelSettings.chatModel !== saved.chatModel && {
+              chatModel: modelSettings.chatModel,
+            }),
+            ...(modelSettings.creativity !== saved.creativity && {
+              creativity: modelSettings.creativity,
+            }),
+            ...((modelSettings.replyLength ?? 'normal') !== (saved.replyLength ?? 'normal') && {
+              replyLength: modelSettings.replyLength,
+            }),
+          }),
+        )
+      } catch (err) {
+        return { error: apiErrorMessage(err, 'Could not save the changes.') }
+      }
       return { error: '' }
     },
     { error: '' },

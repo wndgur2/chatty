@@ -55,12 +55,10 @@ export class ChatGenerationService {
     onChunk?: (fullContent: string) => void,
     opts?: ChatGenerationOptions,
   ) {
-    const decoding = applyCreativity(
-      opts?.proactive
-        ? { ...VOLUNTARY_OLLAMA_OPTIONS }
-        : { ...DEFAULT_CHAT_OLLAMA_OPTIONS },
-      opts?.creativity,
-    );
+    // Proactive messages keep their own low temperature.
+    const decoding = opts?.proactive
+      ? { ...VOLUNTARY_OLLAMA_OPTIONS }
+      : applyCreativity({ ...DEFAULT_CHAT_OLLAMA_OPTIONS }, opts?.creativity);
     let tools = opts?.tools?.definitions.length ? opts.tools : undefined;
     const messages = [...history];
     let fullContent = '';

@@ -22,6 +22,7 @@ function setup() {
   const messages = {
     ensureRoomOwnership: jest.fn().mockResolvedValue(undefined),
     sendScheduled: jest.fn().mockResolvedValue(undefined),
+    isGenerating: jest.fn().mockReturnValue(false),
   };
   const service = new ScheduledMessagesService(
     prisma as never,
@@ -93,6 +94,27 @@ describe('ScheduledMessagesService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('starts a weekday schedule picked for a weekend on Monday', async () => {
+    const { service, prisma } = setup();
+    // Saturday 2026-12-26 09:00 in Seoul
+    await service.create(
+      scope,
+      3,
+      {
+        content: 'Brief',
+        sendAt: '2026-12-26T00:00:00Z',
+        repeat: 'weekdays',
+        timezone: 'Asia/Seoul',
+      },
+      now,
+    );
+    expect(prisma.scheduledMessage.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        sendAt: new Date('2026-12-28T00:00:00Z'),
+      }) as unknown,
+    });
+  });
+
   it('sends a due one-off message once and removes it', async () => {
     const { service, prisma, messages } = setup();
     const sendAt = new Date('2026-12-20T11:59:55Z');
@@ -109,10 +131,54 @@ describe('ScheduledMessagesService', () => {
 
     await service.sendDue(now);
 
-    expect(prisma.scheduledMessage.deleteMany).toHaveBeenCalledWith({
+    const lease = new Date(now.getTime() + 60_000);
+    expect(prisma.scheduledMessage.updateMany).toHaveBeenCalledWith({
       where: { id: 1n, sendAt },
+      data: { sendAt: lease },
     });
     expect(messages.sendScheduled).toHaveBeenCalledWith(3, 'Hi');
+    expect(prisma.scheduledMessage.deleteMany).toHaveBeenCalledWith({
+      where: { id: 1n, sendAt: lease },
+    });
+  });
+
+  it('keeps a one-off message for a retry when sending fails', async () => {
+    const { service, prisma, messages } = setup();
+    prisma.scheduledMessage.findMany.mockResolvedValue([
+      {
+        id: 1n,
+        chatroomId: 3n,
+        content: 'Hi',
+        sendAt: now,
+        repeat: 'none',
+        timezone: 'UTC',
+      },
+    ]);
+    messages.sendScheduled.mockRejectedValueOnce(new Error('db blip'));
+
+    await service.sendDue(now);
+
+    expect(prisma.scheduledMessage.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('waits while the buddy is still replying in that chat', async () => {
+    const { service, prisma, messages } = setup();
+    prisma.scheduledMessage.findMany.mockResolvedValue([
+      {
+        id: 1n,
+        chatroomId: 3n,
+        content: 'Hi',
+        sendAt: now,
+        repeat: 'none',
+        timezone: 'UTC',
+      },
+    ]);
+    messages.isGenerating.mockReturnValue(true);
+
+    await service.sendDue(now);
+
+    expect(prisma.scheduledMessage.updateMany).not.toHaveBeenCalled();
+    expect(messages.sendScheduled).not.toHaveBeenCalled();
   });
 
   it('moves a repeating message to its next time before sending', async () => {
@@ -150,7 +216,7 @@ describe('ScheduledMessagesService', () => {
         timezone: 'UTC',
       },
     ]);
-    prisma.scheduledMessage.deleteMany.mockResolvedValue({ count: 0 });
+    prisma.scheduledMessage.updateMany.mockResolvedValue({ count: 0 });
 
     await service.sendDue(now);
 

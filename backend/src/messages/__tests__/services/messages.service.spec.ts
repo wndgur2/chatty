@@ -420,7 +420,7 @@ describe('MessagesService', () => {
     expect(mockMessageSendService.saveUserMessage).toHaveBeenCalledWith(1, {
       content: 'Daily brief',
     });
-    expect(mockMessageStreamService.userMessage).toHaveBeenCalledWith(1, saved);
+    expect(mockMessageStreamService.userMessage).toHaveBeenCalledWith(1, '50');
     expect(processMock).toHaveBeenCalledWith(1, false, { notify: true });
     processMock.mockRestore();
   });

@@ -74,12 +74,10 @@ export const useWebSocketStream = (chatroomId: number) => {
 
   /** A message the server sent for the user, e.g. a scheduled one. */
   const handleUserMessageCreated = useEffectEvent(
-    (payload: { chatroomId: number; message: Message & { id: number | string } }) => {
+    (payload: { chatroomId: number; messageId: string }) => {
       if (payload.chatroomId !== chatroomId) return
-      const message = { ...payload.message, id: Number(payload.message.id) }
-      queryClient.setQueryData<Message[]>(getMessagesQueryKey(chatroomId), (old = []) =>
-        old.some((m) => m.id === message.id) ? old : [...old, message],
-      )
+      // The event carries only the id; load the message through the API.
+      queryClient.invalidateQueries({ queryKey: getMessagesQueryKey(chatroomId) })
       queryClient.invalidateQueries({ queryKey: scheduledMessageKeys.chatroom(chatroomId) })
     },
   )

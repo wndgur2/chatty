@@ -74,7 +74,10 @@ describe('ChatGenerationService', () => {
   it('passes proactive decoding options when proactive option is true', async () => {
     streamMock.mockReturnValue(mockStream([{ delta: 'x' }]));
 
-    await service.generate([], 'prompt', undefined, { proactive: true });
+    await service.generate([], 'prompt', undefined, {
+      proactive: true,
+      creativity: 1.2,
+    });
 
     expect(streamMock).toHaveBeenCalledWith(
       expect.objectContaining({

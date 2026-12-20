@@ -78,7 +78,10 @@ export class MessagesService {
     const result = await this.deliverUserMessage(chatroomId, content, {
       notify: true,
     });
-    this.messageStreamService.userMessage(chatroomId, result.message);
+    this.messageStreamService.userMessage(
+      chatroomId,
+      String(result.message.id),
+    );
     return result;
   }
 
@@ -111,10 +114,30 @@ export class MessagesService {
     };
   }
 
+  /** Rooms whose buddy is writing a reply right now. */
+  private readonly generating = new Set<number>();
+
+  isGenerating(chatroomId: number) {
+    return this.generating.has(chatroomId);
+  }
+
   public async processBackgroundMessage(
     chatroomId: number,
     proactive = false,
     opts: { notify?: boolean } = {},
+  ) {
+    this.generating.add(chatroomId);
+    try {
+      await this.generateReply(chatroomId, proactive, opts);
+    } finally {
+      this.generating.delete(chatroomId);
+    }
+  }
+
+  private async generateReply(
+    chatroomId: number,
+    proactive: boolean,
+    opts: { notify?: boolean },
   ) {
     const notify = proactive || opts.notify === true;
     try {

@@ -193,34 +193,25 @@ describe('useWebSocketStream', () => {
     expect(queryClient.getQueryData<Message[]>(getMessagesQueryKey(chatroomId))).toEqual([])
   })
 
-  it('adds a message the server sent for the user, once', async () => {
+  it('reloads messages when the server sends one for the user', async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
     })
     const chatroomId = 5
-    queryClient.setQueryData<Message[]>(getMessagesQueryKey(chatroomId), [])
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
     renderHook(() => useWebSocketStream(chatroomId), { wrapper: createWrapper(queryClient) })
     await waitFor(() => {
       expect(mockSocket.handlers.user_message_created).toBeTypeOf('function')
     })
-    const message = {
-      id: '50',
-      sender: 'user',
-      content: 'Daily brief',
-      createdAt: '2026-12-21T00:00:00Z',
-    }
 
     act(() => {
-      mockSocket.handlers.user_message_created({ chatroomId, message })
-      mockSocket.handlers.user_message_created({ chatroomId, message })
-      mockSocket.handlers.user_message_created({
-        chatroomId: 99,
-        message: { ...message, id: '51' },
-      })
+      mockSocket.handlers.user_message_created({ chatroomId: 99, messageId: '51' })
     })
+    expect(invalidate).not.toHaveBeenCalled()
 
-    expect(queryClient.getQueryData<Message[]>(getMessagesQueryKey(chatroomId))).toEqual([
-      { ...message, id: 50 },
-    ])
+    act(() => {
+      mockSocket.handlers.user_message_created({ chatroomId, messageId: '50' })
+    })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: getMessagesQueryKey(chatroomId) })
   })
 })

@@ -64,10 +64,10 @@ export class MessagesGateway {
   }
 
   /** A user message the server sent on the user's behalf. */
-  emitUserMessage(chatroomId: number, message: unknown) {
+  emitUserMessage(chatroomId: number, messageId: string) {
     this.server
       .to(`chatroom_${chatroomId}`)
-      .emit('user_message_created', { chatroomId, message });
+      .emit('user_message_created', { chatroomId, messageId });
   }
 
   /** The streamed AI message was dropped and will not be saved. */

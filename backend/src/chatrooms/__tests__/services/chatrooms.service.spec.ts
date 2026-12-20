@@ -129,6 +129,26 @@ describe('ChatroomsService', () => {
       expect(mockChatroomsRepository.update).not.toHaveBeenCalled();
     });
 
+    it('keeps a saved model that was since removed', async () => {
+      const room = {
+        id: 1n,
+        userId: 1n,
+        guestSessionId: null,
+        chatModel: 'old:7b',
+      };
+      mockChatroomsRepository.findByIdAndOwner.mockResolvedValue(room);
+      mockChatroomsRepository.update.mockResolvedValue(room);
+
+      await service.update(
+        { kind: 'user', userId: 1n },
+        1,
+        { chatModel: 'old:7b', replyLength: 'short' },
+        'http://x',
+      );
+
+      expect(mockChatroomsRepository.update).toHaveBeenCalled();
+    });
+
     it('resets settings to the default with null and leaves unsent ones alone', async () => {
       mockChatroomsRepository.findByIdAndOwner.mockResolvedValue({
         id: 1n,

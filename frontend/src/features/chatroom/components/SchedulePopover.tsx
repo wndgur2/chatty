@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { apiErrorMessage } from '../../connectors/lib/connectorUi'
 import { CalendarClock, X } from 'lucide-react'
 import Button from '../../../shared/ui/Button'
 import type { ScheduleRepeat } from '../../../types/api'
@@ -76,7 +77,7 @@ export default function SchedulePopover({ message, onSchedule, disabled }: Sched
       await onSchedule(sendAt, repeat)
       setOpen(false)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not schedule the message.')
+      setError(apiErrorMessage(err, 'Could not schedule the message.'))
     } finally {
       setSaving(false)
     }
@@ -104,6 +105,13 @@ export default function SchedulePopover({ message, onSchedule, disabled }: Sched
           id={id}
           role="dialog"
           aria-label="Schedule message"
+          onKeyDown={(e) => {
+            // The popover sits inside the composer form: Enter here must
+            // schedule, not send the message now.
+            if (e.key !== 'Enter' || e.target instanceof HTMLButtonElement) return
+            e.preventDefault()
+            void submit()
+          }}
           className="absolute bottom-full right-0 mb-2 w-80 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-gray-200 bg-white p-4 shadow-xl z-30 flex flex-col gap-3"
         >
           <div className="flex items-center justify-between">

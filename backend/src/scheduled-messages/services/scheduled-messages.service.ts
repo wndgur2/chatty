@@ -10,13 +10,15 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { MessagesService } from '../../messages/services/messages.service';
 import type { OwnerScope } from '../../auth/utils/owner-scope.util';
 import { CreateScheduledMessageDto } from '../dto/create-scheduled-message.dto';
-import { isValidTimeZone, nextSendAt } from './schedule-time';
+import { firstSendAt, isValidTimeZone, nextSendAt } from './schedule-time';
 
 export const MAX_SCHEDULED_PER_CHATROOM = 20;
 const MAX_AHEAD_MS = 366 * 24 * 60 * 60 * 1000;
 /** A little slack so "now" picked in the browser is not rejected. */
 const PAST_GRACE_MS = 60 * 1000;
 const DUE_BATCH = 20;
+/** A one-off that failed to send is retried after this long. */
+const RETRY_MS = 60 * 1000;
 
 export function serializeScheduledMessage(m: ScheduledMessage) {
   return {
@@ -64,6 +66,7 @@ export class ScheduledMessagesService {
     const timezone = dto.timezone ?? 'UTC';
     if (!isValidTimeZone(timezone))
       throw new BadRequestException(`Unknown time zone "${timezone}".`);
+    const repeat = dto.repeat ?? 'none';
     const count = await this.prisma.scheduledMessage.count({
       where: { chatroomId: BigInt(chatroomId) },
     });
@@ -75,8 +78,8 @@ export class ScheduledMessagesService {
       data: {
         chatroomId: BigInt(chatroomId),
         content: dto.content.trim(),
-        sendAt,
-        repeat: dto.repeat ?? 'none',
+        sendAt: firstSendAt(sendAt, repeat, timezone),
+        repeat,
         timezone,
       },
     });
@@ -103,12 +106,17 @@ export class ScheduledMessagesService {
         take: DUE_BATCH,
       });
       for (const item of due) {
-        if (!(await this.claim(item, now))) continue;
+        const chatroomId = Number(item.chatroomId);
+        // Wait for the buddy to finish its current reply; the row stays due.
+        if (this.messages.isGenerating(chatroomId)) continue;
         try {
-          await this.messages.sendScheduled(
-            Number(item.chatroomId),
-            item.content,
-          );
+          const claim = await this.claim(item, now);
+          if (!claim) continue;
+          await this.messages.sendScheduled(chatroomId, item.content);
+          if (claim.oneOff)
+            await this.prisma.scheduledMessage.deleteMany({
+              where: { id: item.id, sendAt: claim.sendAt },
+            });
         } catch (err) {
           this.logger.error(
             `Failed to send scheduled message ${item.id.toString()}`,
@@ -124,19 +132,21 @@ export class ScheduledMessagesService {
   }
 
   /**
-   * Moves a repeating message to its next time, or removes a one-off one.
-   * The write only succeeds if the row is unchanged, so a message is sent
-   * once even if two ticks overlap.
+   * Moves a repeating message to its next time. A one-off one moves a minute
+   * ahead and is deleted only once sent, so a failed send is retried. The
+   * write only succeeds if the row is unchanged, so a message is sent once
+   * even if two ticks overlap.
    */
-  private async claim(item: ScheduledMessage, now: Date): Promise<boolean> {
-    const where = { id: item.id, sendAt: item.sendAt };
+  private async claim(
+    item: ScheduledMessage,
+    now: Date,
+  ): Promise<{ sendAt: Date; oneOff: boolean } | null> {
     const next = nextSendAt(item.sendAt, item.repeat, item.timezone, now);
-    const { count } = next
-      ? await this.prisma.scheduledMessage.updateMany({
-          where,
-          data: { sendAt: next },
-        })
-      : await this.prisma.scheduledMessage.deleteMany({ where });
-    return count === 1;
+    const sendAt = next ?? new Date(now.getTime() + RETRY_MS);
+    const { count } = await this.prisma.scheduledMessage.updateMany({
+      where: { id: item.id, sendAt: item.sendAt },
+      data: { sendAt },
+    });
+    return count === 1 ? { sendAt, oneOff: !next } : null;
   }
 }
