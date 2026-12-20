@@ -28,6 +28,12 @@ export class MessageStreamService {
     );
   }
 
+  /** A user message the server sent (e.g. a scheduled one). */
+  /** Only the id: the socket has no auth, so clients refetch the text. */
+  userMessage(chatroomId: number, messageId: string) {
+    this.gateway.emitUserMessage(chatroomId, messageId);
+  }
+
   discard(chatroomId: number) {
     this.gateway.discardToRoom(chatroomId);
   }

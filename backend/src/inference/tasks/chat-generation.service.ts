@@ -9,6 +9,7 @@ import {
   DEFAULT_CHAT_OLLAMA_OPTIONS,
   VOLUNTARY_OLLAMA_OPTIONS,
 } from '../providers/ollama/ollama-options';
+import { applyCreativity } from '../shared/buddy-settings';
 
 /** Rounds of tool calls allowed before the model must answer in text. */
 export const MAX_TOOL_ROUNDS = 4;
@@ -22,6 +23,10 @@ export interface ChatGenerationTools {
 
 export interface ChatGenerationOptions {
   proactive?: boolean;
+  /** Provider model id for this buddy; the default when left out. */
+  model?: string;
+  /** Buddy creativity (temperature); the default when left out. */
+  creativity?: number | null;
   tools?: ChatGenerationTools;
   /**
    * Appended to each tool result. Small models follow the latest text most,
@@ -50,9 +55,10 @@ export class ChatGenerationService {
     onChunk?: (fullContent: string) => void,
     opts?: ChatGenerationOptions,
   ) {
+    // Proactive messages keep their own low temperature.
     const decoding = opts?.proactive
       ? { ...VOLUNTARY_OLLAMA_OPTIONS }
-      : { ...DEFAULT_CHAT_OLLAMA_OPTIONS };
+      : applyCreativity({ ...DEFAULT_CHAT_OLLAMA_OPTIONS }, opts?.creativity);
     let tools = opts?.tools?.definitions.length ? opts.tools : undefined;
     const messages = [...history];
     let fullContent = '';
@@ -65,6 +71,7 @@ export class ChatGenerationService {
 
       try {
         const stream = this.chatCompletionPort.stream({
+          ...(opts?.model ? { model: opts.model } : {}),
           messages: [...messages],
           systemPrompt,
           decoding,

@@ -37,6 +37,9 @@ function toOllamaTool(tool: ToolDefinition): Tool {
   };
 }
 
+export const DEFAULT_OLLAMA_CHAT_MODEL =
+  'hf.co/TrevorJS/gemma-4-E2B-it-uncensored-GGUF:Q4_K_M';
+
 @Injectable()
 export class OllamaChatCompletionAdapter implements ChatCompletionPort {
   private readonly chatModel: string;
@@ -47,7 +50,7 @@ export class OllamaChatCompletionAdapter implements ChatCompletionPort {
   ) {
     this.chatModel = this.configService.get<string>(
       'OLLAMA_CHAT_MODEL',
-      'hf.co/TrevorJS/gemma-4-E2B-it-uncensored-GGUF:Q4_K_M',
+      DEFAULT_OLLAMA_CHAT_MODEL,
     );
   }
 
@@ -55,7 +58,7 @@ export class OllamaChatCompletionAdapter implements ChatCompletionPort {
     req: ChatCompletionRequest,
   ): AsyncIterable<ChatCompletionStreamChunk> {
     const stream = await this.ollama.chat({
-      model: this.chatModel,
+      model: req.model ?? this.chatModel,
       messages: [
         { role: 'system', content: req.systemPrompt },
         ...req.messages.map(toOllamaMessage),

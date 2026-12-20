@@ -11,6 +11,8 @@ import { OllamaEmbeddingAdapter } from './ollama-embedding.adapter';
 import { OllamaMemoryExtractionAdapter } from './ollama-memory-extraction.adapter';
 import { OllamaProactiveMessageEvaluationAdapter } from './ollama-proactive-message-evaluation.adapter';
 import { OllamaStructuredOutputAdapter } from './ollama-structured-output.adapter';
+import { OllamaModelCatalogAdapter } from './ollama-model-catalog.adapter';
+import { MODEL_CATALOG_PORT } from '../../ports/model-catalog.port';
 
 @Module({
   imports: [ConfigModule],
@@ -21,6 +23,8 @@ import { OllamaStructuredOutputAdapter } from './ollama-structured-output.adapte
     OllamaStructuredOutputAdapter,
     OllamaProactiveMessageEvaluationAdapter,
     OllamaMemoryExtractionAdapter,
+    OllamaModelCatalogAdapter,
+    { provide: MODEL_CATALOG_PORT, useExisting: OllamaModelCatalogAdapter },
     {
       provide: CHAT_COMPLETION_PORT,
       useExisting: OllamaChatCompletionAdapter,
@@ -48,6 +52,7 @@ import { OllamaStructuredOutputAdapter } from './ollama-structured-output.adapte
     STRUCTURED_OUTPUT_PORT,
     PROACTIVE_MESSAGE_EVALUATION_PORT,
     MEMORY_EXTRACTION_PORT,
+    MODEL_CATALOG_PORT,
   ],
 })
 export class OllamaProviderModule {}

@@ -60,14 +60,21 @@ model Chatroom {
   profileImageUrl     String?   @map("profile_image_url") @db.VarChar(255)
   currentDelaySeconds Int       @default(60) @map("current_delay_seconds")
   nextEvaluationTime  DateTime? @map("next_evaluation_time")
+  /// Ollama model for this buddy; null uses the server default.
+  chatModel           String?   @map("chat_model") @db.VarChar(255)
+  /// Sampling temperature; null uses the server default.
+  creativity          Float?
+  /// short | normal | long; null means normal.
+  replyLength         String?   @map("reply_length") @db.VarChar(16)
   createdAt           DateTime  @default(now()) @map("created_at")
   updatedAt           DateTime  @updatedAt @map("updated_at")
 
-  user         User?               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  guestSession GuestSession?       @relation(fields: [guestSessionId], references: [id], onDelete: Restrict)
-  messages     Message[]
-  memories     Memory[]
-  connectors   ChatroomConnector[]
+  user              User?               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  guestSession      GuestSession?       @relation(fields: [guestSessionId], references: [id], onDelete: Restrict)
+  messages          Message[]
+  memories          Memory[]
+  connectors        ChatroomConnector[]
+  scheduledMessages ScheduledMessage[]
 
   @@map("chatrooms")
 }
@@ -172,4 +179,24 @@ model ChatroomConnector {
 
   @@id([chatroomId, connectorId])
   @@map("chatroom_connectors")
+}
+
+/// A user message the server sends to the buddy at a set time.
+model ScheduledMessage {
+  id         BigInt   @id @default(autoincrement())
+  chatroomId BigInt   @map("chatroom_id")
+  content    String   @db.Text
+  /// Next time to send. Advanced after each send when it repeats.
+  sendAt     DateTime @map("send_at")
+  /// none | daily | weekdays | weekly
+  repeat     String   @default("none") @db.VarChar(16)
+  /// IANA zone the user picked the time in, for weekday repeats.
+  timezone   String   @default("UTC") @db.VarChar(64)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  chatroom Chatroom @relation(fields: [chatroomId], references: [id], onDelete: Cascade)
+
+  @@index([sendAt])
+  @@index([chatroomId])
+  @@map("scheduled_messages")
 }

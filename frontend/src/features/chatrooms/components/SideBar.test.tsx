@@ -12,6 +12,17 @@ const useChatroomsSpy = vi.hoisted(() => vi.fn())
 const useCreateChatroomFlowSpy = vi.hoisted(() => vi.fn())
 const setSidebarOpenSpy = vi.hoisted(() => vi.fn())
 
+vi.mock('../hooks/useChatModels', () => ({
+  useChatModels: () => ({
+    data: {
+      defaultModel: 'qwen2.5:1.5b',
+      models: [{ id: 'qwen2.5:1.5b', label: 'Qwen2.5 1.5B' }],
+    },
+    isLoading: false,
+    isError: false,
+  }),
+}))
+
 vi.mock('react-router', async () => {
   const actual = await vi.importActual<typeof import('react-router')>('react-router')
   return {
@@ -21,7 +32,8 @@ vi.mock('react-router', async () => {
 })
 
 vi.mock('@tanstack/react-query', async () => {
-  const actual = await vi.importActual<typeof import('@tanstack/react-query')>('@tanstack/react-query')
+  const actual =
+    await vi.importActual<typeof import('@tanstack/react-query')>('@tanstack/react-query')
   return {
     ...actual,
     useQueryClient: () => ({

@@ -8,6 +8,14 @@ const mockFileRef = vi.hoisted(() => ({ current: document.createElement('input')
 let profileImageValue: File | undefined
 let previewUrlValue: string | null
 
+vi.mock('../hooks/useChatModels', () => ({
+  useChatModels: () => ({
+    data: { defaultModel: 'qwen2.5:1.5b', models: [{ id: 'qwen2.5:1.5b', label: 'Qwen2.5 1.5B' }] },
+    isLoading: false,
+    isError: false,
+  }),
+}))
+
 vi.mock('../hooks/useProfileImageInput', () => ({
   useProfileImageInput: () => ({
     profileImage: profileImageValue,

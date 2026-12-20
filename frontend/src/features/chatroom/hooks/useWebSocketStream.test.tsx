@@ -192,4 +192,26 @@ describe('useWebSocketStream', () => {
     expect(result.current.streamingContent).toBe('')
     expect(queryClient.getQueryData<Message[]>(getMessagesQueryKey(chatroomId))).toEqual([])
   })
+
+  it('reloads messages when the server sends one for the user', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    const chatroomId = 5
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+    renderHook(() => useWebSocketStream(chatroomId), { wrapper: createWrapper(queryClient) })
+    await waitFor(() => {
+      expect(mockSocket.handlers.user_message_created).toBeTypeOf('function')
+    })
+
+    act(() => {
+      mockSocket.handlers.user_message_created({ chatroomId: 99, messageId: '51' })
+    })
+    expect(invalidate).not.toHaveBeenCalled()
+
+    act(() => {
+      mockSocket.handlers.user_message_created({ chatroomId, messageId: '50' })
+    })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: getMessagesQueryKey(chatroomId) })
+  })
 })
