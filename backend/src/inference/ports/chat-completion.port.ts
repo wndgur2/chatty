@@ -30,12 +30,25 @@ export interface ChatCompletionRequest {
   tools?: ToolDefinition[];
   responseFormat?: ResponseFormat;
   signal?: AbortSignal;
+  /** Who pays for a paid model's reply; paid requests without it are not metered. */
+  billing?: BillingContext;
 }
+
+export type BillingContext = { userId: bigint; chatroomId?: bigint };
+
+export type TokenUsage = {
+  inputTokens: number;
+  outputTokens: number;
+  /** Provider cost in US dollars, when the provider reports it. */
+  costUsd?: number;
+};
 
 export interface ChatCompletionStreamChunk {
   delta: string;
   /** Tool calls the model asked for in this chunk. */
   toolCalls?: ChatToolCall[];
+  /** Token use of the whole request, sent once at the end (paid models). */
+  usage?: TokenUsage;
 }
 
 export interface ChatCompletionPort {

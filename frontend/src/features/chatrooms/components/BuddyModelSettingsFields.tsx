@@ -1,6 +1,11 @@
 import { Cpu } from 'lucide-react'
 import SegmentedControl, { type SegmentedOption } from '../../../shared/ui/SegmentedControl'
 import { useChatModels } from '../hooks/useChatModels'
+import { Link } from 'react-router'
+import { useAuthStore } from '../../../shared/stores/authStore'
+import { useBilling } from '../../billing/hooks/useBilling'
+import { formatWon, wonPerReply } from '../../billing/lib/format'
+import { ROUTES } from '../../../routes/paths'
 import type { BuddyModelSettings, ChatModel, ReplyLength } from '../../../types/api'
 import { CREATIVITY, creativityLevel, type CreativityLevel } from '../lib/modelSettings'
 
@@ -22,9 +27,56 @@ function formatSize(bytes?: number) {
   return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`
 }
 
-function optionLabel(model: ChatModel) {
+const PROVIDER_LABELS: Record<string, string> = {
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+  google: 'Google',
+}
+
+function formatUsd(n: number) {
+  return `$${Number(n.toFixed(3))}`
+}
+
+function optionLabel(model: ChatModel, wonPerUsd?: number) {
+  if (model.tier === 'paid') {
+    const price = model.pricePerMillion
+    return price && wonPerUsd
+      ? `${model.label} · ${formatUsd(price.input)} / ${formatUsd(price.output)} per 1M tokens (about ${formatWon(wonPerReply(price, wonPerUsd))} a reply)`
+      : price
+        ? `${model.label} · ${formatUsd(price.input)} / ${formatUsd(price.output)} per 1M tokens`
+        : model.label
+  }
   const size = formatSize(model.sizeBytes)
   return size ? `${model.label} · ${size}` : model.label
+}
+
+function modelHint({
+  isError,
+  missing,
+  selected,
+  signedIn,
+  hasPaid,
+  balanceWon,
+}: {
+  isError: boolean
+  missing: boolean
+  selected?: ChatModel
+  signedIn: boolean
+  hasPaid: boolean
+  balanceWon?: number
+}) {
+  if (isError) return 'Could not load the model list. The buddy keeps its current model.'
+  if (missing)
+    return 'This model is no longer available. Replies use the default until you pick another.'
+  if (selected?.tier === 'paid') {
+    if (balanceWon === undefined) return 'Paid model: each reply uses credit.'
+    return balanceWon > 0
+      ? `Paid model: each reply uses credit. Balance ${formatWon(balanceWon)}.`
+      : 'No credit left: the buddy answers with the free model until you add credit.'
+  }
+  if (selected?.supportsTools === false) return 'This model cannot use connected apps.'
+  if (hasPaid && !signedIn) return 'Sign in to use paid models from OpenAI, Anthropic and Google.'
+  return 'Free models run on the Chatty server. Paid models answer better.'
 }
 
 interface BuddyModelSettingsFieldsProps {
@@ -41,7 +93,12 @@ export default function BuddyModelSettingsFields({
   disabled,
 }: BuddyModelSettingsFieldsProps) {
   const { data, isLoading, isError } = useChatModels()
+  const signedIn = useAuthStore((s) => Boolean(s.user))
+  const { data: billing } = useBilling()
   const models = data?.models ?? []
+  const freeModels = models.filter((m) => m.tier !== 'paid')
+  const paidModels = models.filter((m) => m.tier === 'paid')
+  const providers = [...new Set(paidModels.map((m) => m.provider ?? 'other'))]
   const defaultLabel = models.find((m) => m.id === data?.defaultModel)?.label
   const selected = models.find((m) => m.id === value.chatModel)
   // A model removed from the server still shows, so the choice is not lost silently.
@@ -69,26 +126,55 @@ export default function BuddyModelSettingsFields({
           onChange={(e) => onChange({ ...value, chatModel: e.target.value || null })}
           className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
         >
-          <option value="">
-            {defaultLabel ? `Server default (${defaultLabel})` : 'Server default'}
-          </option>
-          {models.map((model) => (
-            <option key={model.id} value={model.id}>
-              {optionLabel(model)}
+          <optgroup label="Free">
+            <option value="">
+              {defaultLabel ? `Server default (${defaultLabel})` : 'Server default'}
             </option>
+            {freeModels.map((model) => (
+              <option key={model.id} value={model.id}>
+                {optionLabel(model, data?.wonPerUsd)}
+              </option>
+            ))}
+          </optgroup>
+          {providers.map((provider) => (
+            <optgroup
+              key={provider}
+              label={`Paid · ${PROVIDER_LABELS[provider] ?? provider}${signedIn ? '' : ' (sign in)'}`}
+            >
+              {paidModels
+                .filter((m) => (m.provider ?? 'other') === provider)
+                .map((model) => (
+                  <option
+                    key={model.id}
+                    value={model.id}
+                    disabled={!signedIn && model.id !== value.chatModel}
+                  >
+                    {optionLabel(model, data?.wonPerUsd)}
+                  </option>
+                ))}
+            </optgroup>
           ))}
           {missing ? (
-            <option value={value.chatModel ?? ''}>{value.chatModel} (not installed)</option>
+            <option value={value.chatModel ?? ''}>{value.chatModel} (not available)</option>
           ) : null}
         </select>
         <p className="mt-1 text-xs text-gray-500">
-          {isError
-            ? 'Could not load the model list. The buddy keeps its current model.'
-            : missing
-              ? 'This model was removed from the server. Replies use the default until you pick another.'
-              : selected?.supportsTools === false
-                ? 'This model cannot use connected apps.'
-                : 'Bigger models answer better but reply more slowly.'}
+          {modelHint({
+            isError,
+            missing: Boolean(missing),
+            selected,
+            signedIn,
+            hasPaid: paidModels.length > 0,
+            balanceWon: billing?.balanceWon,
+          })}
+          {selected?.tier === 'paid' && signedIn ? (
+            <>
+              {' '}
+              <Link to={ROUTES.CREDITS} className="font-medium text-brand-700 hover:underline">
+                Add credit
+              </Link>
+            </>
+          ) : null}
         </p>
       </div>
 

@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   CHAT_COMPLETION_PORT,
+  type BillingContext,
   type ChatCompletionPort,
   type ToolDefinition,
 } from '../ports/chat-completion.port';
@@ -33,11 +34,13 @@ export interface ChatGenerationOptions {
    * so a reminder here (e.g. the reply language) outweighs the system prompt.
    */
   toolResultReminder?: string;
+  /** Who pays when the model is a paid one. */
+  billing?: BillingContext;
 }
 
 function isToolsUnsupportedError(err: unknown): boolean {
   const message = err instanceof Error ? err.message : String(err);
-  return /does not support tools/i.test(message);
+  return /does not support tools|support tool use/i.test(message);
 }
 
 @Injectable()
@@ -72,6 +75,7 @@ export class ChatGenerationService {
       try {
         const stream = this.chatCompletionPort.stream({
           ...(opts?.model ? { model: opts.model } : {}),
+          ...(opts?.billing ? { billing: opts.billing } : {}),
           messages: [...messages],
           systemPrompt,
           decoding,

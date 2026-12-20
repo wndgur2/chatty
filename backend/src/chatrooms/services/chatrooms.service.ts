@@ -31,7 +31,7 @@ export class ChatroomsService {
     baseUrl: string,
     file?: Express.Multer.File,
   ) {
-    const modelSettings = await this.modelSettings(dto);
+    const modelSettings = await this.modelSettings(scope, dto);
     let profileImageUrl: string | null = null;
     if (file) {
       profileImageUrl = await this.storageService.saveProfileImage(
@@ -68,7 +68,11 @@ export class ChatroomsService {
     file?: Express.Multer.File,
   ) {
     const chatroom = await this.getOwnedChatroomOrThrow(scope, id);
-    const modelSettings = await this.modelSettings(dto, chatroom.chatModel);
+    const modelSettings = await this.modelSettings(
+      scope,
+      dto,
+      chatroom.chatModel,
+    );
 
     let profileImageUrl = chatroom.profileImageUrl;
     if (file) {
@@ -163,18 +167,25 @@ export class ChatroomsService {
 
   /** Only the settings the request sent; null resets one to the default. */
   private async modelSettings(
+    scope: OwnerScope,
     dto: BuddyModelSettingsDto,
     currentModel?: string | null,
   ) {
     // A model saved earlier and since removed can stay; the reply falls back.
-    if (
-      dto.chatModel &&
-      dto.chatModel !== currentModel &&
-      !(await this.modelCatalog.isInstalled(dto.chatModel))
-    )
+    if (!dto.chatModel || dto.chatModel === currentModel) {
+      // unchanged or reset
+    } else if (!(await this.modelCatalog.isInstalled(dto.chatModel))) {
       throw new BadRequestException(
-        `Model "${dto.chatModel}" is not installed on this server.`,
+        `Model "${dto.chatModel}" is not available on this server.`,
       );
+    } else if (this.modelCatalog.isPaid(dto.chatModel)) {
+      if (scope.kind !== 'user')
+        throw new BadRequestException('Sign in to use paid models.');
+      if (!(await this.modelCatalog.canUsePaid(scope.userId)))
+        throw new BadRequestException(
+          'Paid models are not enabled for this account.',
+        );
+    }
     return {
       ...(dto.chatModel !== undefined && { chatModel: dto.chatModel }),
       ...(dto.creativity !== undefined && { creativity: dto.creativity }),

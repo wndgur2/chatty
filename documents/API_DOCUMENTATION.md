@@ -478,9 +478,20 @@ Send `""` to reset a field to the default. A model that is not installed is reje
 
 ### `GET /api/models`
 
+Free models (`tier: "free"`, on the server's Ollama) come first, then paid ones (`tier: "paid"`) from OpenAI, Anthropic and Google for which the server has a key. Paid ids are OpenRouter ids such as `anthropic/claude-sonnet-5.5`.
+
 ```json
-{ "defaultModel": "qwen2.5:1.5b", "models": [{ "id": "qwen2.5:1.5b", "label": "Qwen2.5 1.5B", "sizeBytes": 986061892, "supportsTools": true }] }
+{
+  "defaultModel": "qwen2.5:1.5b",
+  "paidDailyLimit": 100,
+  "models": [
+    { "id": "qwen2.5:1.5b", "label": "Qwen2.5 1.5B", "tier": "free", "sizeBytes": 986061892, "supportsTools": true },
+    { "id": "anthropic/claude-sonnet-5.5", "label": "Claude Sonnet 5.5", "tier": "paid", "provider": "anthropic", "supportsTools": true, "pricePerMillion": { "input": 2, "output": 10 } }
+  ]
+}
 ```
+
+Only signed-in users can set a paid model (guests get 400 "Sign in to use paid models."). Each paid reply counts toward `paidDailyLimit` per user per UTC day; past it the buddy answers with the free model.
 
 ## Scheduled messages
 
@@ -491,3 +502,26 @@ The server sends a scheduled message as the user at `sendAt`, the buddy replies,
 - `DELETE /api/chatrooms/:id/scheduled-messages/:scheduledId` cancels one (204).
 
 A one-off is removed once sent (a failed send is retried a minute later); a repeating one moves to its next time (same local time of day in `timezone`, weekends skipped for `weekdays`). Missed runs while the server was down are sent once, not once per missed day.
+
+## Credits and payments
+
+Signed-in users only (guests get 403). Amounts are in won.
+
+### `GET /api/billing`
+Balance, credit packs, whether payments are set up, and the last 50 credit changes.
+```json
+{ "balanceWon": 10466, "wonPerUsd": 1450,
+  "packs": [{ "id": "won10000", "priceWon": 10000, "creditWon": 10000 }],
+  "payments": { "enabled": true, "testMode": true },
+  "transactions": [{ "id": "3", "kind": "usage", "amountWon": -17, "balanceAfterWon": 10466,
+    "model": "anthropic/claude-sonnet-5.5", "inputTokens": 3120, "outputTokens": 284,
+    "createdAt": "2026-12-21T01:35:15.000Z" }] }
+```
+`kind` is `purchase`, `usage`, `grant` or `refund`.
+
+### `POST /api/billing/orders`
+Body `{ "packId": "won10000" }`. Returns `{ orderId, orderName, amount, clientKey, customerKey }` for the Toss Payments window. 503 when payments are not set up.
+
+### `POST /api/billing/confirm`
+Body `{ paymentKey, orderId, amount }` from the Toss success redirect. Approves the payment with Toss and adds the credit once; calling it again for the same order returns the same result. Returns `{ status: "paid" | "pending", creditWon, balanceWon }`; `pending` means Toss did not answer and the page should retry. 400 with Toss's reason when the card is refused or the amount does not match.
+

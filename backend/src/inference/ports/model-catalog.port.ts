@@ -9,6 +9,12 @@ export type ChatModelInfo = {
   sizeBytes?: number;
   /** Whether the model can call connector tools; undefined when unknown. */
   supportsTools?: boolean;
+  /** free: runs on this server. paid: billed per token to the operator. */
+  tier?: 'free' | 'paid';
+  /** Company behind a paid model: openai, anthropic or google. */
+  provider?: string;
+  /** US dollars per million tokens, when known. */
+  pricePerMillion?: { input: number; output: number };
 };
 
 export interface ModelCatalogPort {

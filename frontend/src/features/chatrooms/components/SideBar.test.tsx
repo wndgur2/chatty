@@ -12,6 +12,10 @@ const useChatroomsSpy = vi.hoisted(() => vi.fn())
 const useCreateChatroomFlowSpy = vi.hoisted(() => vi.fn())
 const setSidebarOpenSpy = vi.hoisted(() => vi.fn())
 
+vi.mock('../../billing/hooks/useBilling', () => ({
+  useBilling: () => ({ data: undefined }),
+}))
+
 vi.mock('../hooks/useChatModels', () => ({
   useChatModels: () => ({
     data: {
