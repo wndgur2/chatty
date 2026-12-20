@@ -1,0 +1,18 @@
+# The single entry point for all previews. Caddy sends *.PREVIEW_DOMAIN here.
+name: chatty-preview-router
+
+services:
+  router:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    mem_limit: 64m
+    ports:
+      - "127.0.0.1:8090:80"
+    volumes:
+      - ./router.nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - previews
+
+networks:
+  previews:
+    name: chatty-previews
