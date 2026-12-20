@@ -217,6 +217,33 @@ CREATE TABLE `ai_message_metadata` (
 -- guest_sessions.merged_into_user_id -> users.id ON DELETE SET NULL
 ```
 
+```sql
+-- AI tool connectors
+CREATE TABLE `connector_connections` (
+    `id` BIGINT NOT NULL AUTO_INCREMENT,
+    `user_id` BIGINT NULL,
+    `guest_session_id` CHAR(36) NULL,
+    `connector_id` VARCHAR(64) NOT NULL,
+    `credentials` TEXT NOT NULL,          -- AES-256-GCM, "v1:iv:tag:ciphertext"
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `updated_at` DATETIME(3) NOT NULL,
+    UNIQUE INDEX (`user_id`, `connector_id`),
+    UNIQUE INDEX (`guest_session_id`, `connector_id`),
+    PRIMARY KEY (`id`)
+);
+
+CREATE TABLE `chatroom_connectors` (
+    `chatroom_id` BIGINT NOT NULL,
+    `connector_id` VARCHAR(64) NOT NULL,
+    `allow_write` BOOLEAN NOT NULL DEFAULT false,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (`chatroom_id`, `connector_id`)
+);
+-- connector_connections.user_id -> users.id ON DELETE CASCADE
+-- connector_connections.guest_session_id -> guest_sessions.id ON DELETE RESTRICT
+-- chatroom_connectors.chatroom_id -> chatrooms.id ON DELETE CASCADE
+```
+
 ---
 
 ## 3. Implementation notes
@@ -230,3 +257,4 @@ CREATE TABLE `ai_message_metadata` (
 - **AI metadata invariant:** `ai_message_metadata` rows should exist only for `messages.sender = 'ai'`; Prisma models this as an optional 1:1 from `Message` to `AiMessageMetadata`.
 - **Memories:** One row per `(chatroom_id, kind, key)` (unique constraint). `MemoryKind` in Prisma maps to the MySQL `kind` enum. `confidence` defaults to **0.8**. `source_message_id` is optional and indexed but has **no** Prisma relation to `messages` (application-level linkage only). `user_id` is indexed with `chatroom_id` but has **no** foreign key to `users`—use it for ownership scoping in app logic. `guest_session_id` **does** have an FK to `guest_sessions` so guest data can be tracked through the merge flow. `superseded_at` marks soft-invalidated rows without deleting history.
 - **Profile images:** `profile_image_url` stores the public URL after upload handling in the backend (see storage/infrastructure modules).
+- **Connectors:** `connector_connections` holds one encrypted credential set per owner and connector (owner XOR like chatrooms). On guest-to-member merge, guest rows whose `connector_id` the member already has are deleted, the rest move to the member. `chatroom_connectors` lists the connectors turned on per chatroom; `allow_write` gates tools that change data. The connector catalog itself lives in code (`backend/src/connectors/catalog`).
