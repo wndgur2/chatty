@@ -19,6 +19,8 @@ import {
 } from '../../inference/prompts/chat-system.prompt';
 import { toChatHistory } from '../../inference/shared/chat-history.util';
 import { ChatGenerationService } from '../../inference/tasks/chat-generation.service';
+import { ModelCatalogService } from '../../inference/services/model-catalog.service';
+import { replyLengthInstruction } from '../../inference/shared/buddy-settings';
 import { MemoryService } from '../memory/services/memory.service';
 import { MemoryExtractorService } from '../memory/services/memory-extractor.service';
 import { MemoryRetrieverService } from '../memory/services/memory-retriever.service';
@@ -50,6 +52,7 @@ export class MessagesService {
     private readonly memoryRetrieverService: MemoryRetrieverService,
     private readonly configService: ConfigService,
     private readonly connectorToolRunner: ConnectorToolRunnerService,
+    private readonly modelCatalog: ModelCatalogService,
   ) {}
 
   async findHistory(
@@ -64,10 +67,29 @@ export class MessagesService {
 
   async sendToAI(scope: OwnerScope, chatroomId: number, dto: SendMessageDto) {
     await this.ensureRoomOwnership(scope, chatroomId);
-    const message = await this.messageSendService.saveUserMessage(
-      chatroomId,
-      dto,
-    );
+    return this.deliverUserMessage(chatroomId, dto.content);
+  }
+
+  /**
+   * Sends a scheduled message as the user: shows it in open chats and pushes
+   * a notification when the buddy has answered.
+   */
+  async sendScheduled(chatroomId: number, content: string) {
+    const result = await this.deliverUserMessage(chatroomId, content, {
+      notify: true,
+    });
+    this.messageStreamService.userMessage(chatroomId, result.message);
+    return result;
+  }
+
+  private async deliverUserMessage(
+    chatroomId: number,
+    content: string,
+    opts: { notify?: boolean } = {},
+  ) {
+    const message = await this.messageSendService.saveUserMessage(chatroomId, {
+      content,
+    });
     await this.chatroomStateRepository.clearNextEvaluationTime(
       BigInt(chatroomId),
     );
@@ -78,7 +100,7 @@ export class MessagesService {
       this.logger.warn('Memory extraction failed', err);
     });
 
-    this.processBackgroundMessage(chatroomId).catch((err) => {
+    this.processBackgroundMessage(chatroomId, false, opts).catch((err) => {
       this.logger.error('Background processing failed', err);
     });
 
@@ -89,7 +111,12 @@ export class MessagesService {
     };
   }
 
-  public async processBackgroundMessage(chatroomId: number, proactive = false) {
+  public async processBackgroundMessage(
+    chatroomId: number,
+    proactive = false,
+    opts: { notify?: boolean } = {},
+  ) {
+    const notify = proactive || opts.notify === true;
     try {
       const ragTopK = parseConfigInt(
         this.configService.get('RAG_TOP_K', 5),
@@ -154,6 +181,13 @@ export class MessagesService {
       const toolsBlock = toolkit
         ? buildConnectorToolsPrompt(toolkit.connectorNames)
         : '';
+      const model = await this.modelCatalog.resolve(room.chatModel);
+      const buddyOptions = {
+        ...(model ? { model } : {}),
+        ...(room.creativity !== null && room.creativity !== undefined
+          ? { creativity: room.creativity }
+          : {}),
+      };
       const replyLanguage = queryMessage
         ? scriptLanguageName(queryMessage.content)
         : undefined;
@@ -162,6 +196,7 @@ export class MessagesService {
         toolsBlock,
         canonicalBlock,
         snippetsBlock,
+        proactive ? '' : replyLengthInstruction(room.replyLength),
         replyLanguage ? buildReplyLanguageInstruction(replyLanguage) : '',
       ]
         .filter((s) => s.length > 0)
@@ -183,20 +218,23 @@ export class MessagesService {
           history,
           resolvedSystemPrompt,
           (chunk) => this.messageStreamService.streamChunk(chatroomId, chunk),
-          proactive
-            ? { proactive: true }
-            : toolkit
-              ? {
-                  tools: {
-                    definitions: toolkit.definitions,
-                    execute: (name, args) =>
-                      toolkit.execute(name, args, (call) =>
-                        this.messageStreamService.toolCall(chatroomId, call),
-                      ),
-                  },
-                  toolResultReminder: buildToolResultReminder(replyLanguage),
-                }
-              : undefined,
+          {
+            ...buddyOptions,
+            ...(proactive
+              ? { proactive: true }
+              : toolkit
+                ? {
+                    tools: {
+                      definitions: toolkit.definitions,
+                      execute: (name, args) =>
+                        toolkit.execute(name, args, (call) =>
+                          this.messageStreamService.toolCall(chatroomId, call),
+                        ),
+                    },
+                    toolResultReminder: buildToolResultReminder(replyLanguage),
+                  }
+                : {}),
+          },
         );
       } catch (err) {
         // Tools may already have sent or changed something: keep a record of
@@ -248,7 +286,7 @@ export class MessagesService {
         toolCallsFromContext(toolkit ? { toolCalls: toolkit.calls } : null),
       );
 
-      if (proactive && room.userId !== null) {
+      if (notify && room.userId !== null) {
         await this.fcmPushService
           .notifyProactiveAiMessage(room.userId, {
             chatroomId: chatroomId.toString(),
@@ -258,7 +296,7 @@ export class MessagesService {
           .catch((err) => {
             this.logger.warn('FCM proactive message notify failed', err);
           });
-      } else if (proactive && room.guestSessionId !== null) {
+      } else if (notify && room.guestSessionId !== null) {
         await this.fcmPushService
           .notifyProactiveAiMessageForGuestSession(room.guestSessionId, {
             chatroomId: chatroomId.toString(),
@@ -279,7 +317,7 @@ export class MessagesService {
     }
   }
 
-  private async ensureRoomOwnership(scope: OwnerScope, chatroomId: number) {
+  async ensureRoomOwnership(scope: OwnerScope, chatroomId: number) {
     const room = await this.chatroomStateRepository.findByIdAndOwner(
       BigInt(chatroomId),
       scope,

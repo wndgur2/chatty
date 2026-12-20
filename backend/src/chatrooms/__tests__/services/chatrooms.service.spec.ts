@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { ChatroomsService } from '../../services/chatrooms.service';
 import { ChatroomsRepository } from '../../repositories/chatrooms.repository';
+import { ModelCatalogService } from '../../../inference/services/model-catalog.service';
 import { StorageService } from '../../../infrastructure/storage/storage.service';
 
 const mockChatroomsRepository = {
@@ -18,6 +19,12 @@ const mockStorageService = {
 
 const userScope = { kind: 'user' as const, userId: 1n };
 
+const mockModelCatalog = {
+  isInstalled: jest.fn((model: string) =>
+    Promise.resolve(model === 'qwen2.5:3b'),
+  ),
+};
+
 describe('ChatroomsService', () => {
   let service: ChatroomsService;
 
@@ -27,6 +34,7 @@ describe('ChatroomsService', () => {
         ChatroomsService,
         { provide: ChatroomsRepository, useValue: mockChatroomsRepository },
         { provide: StorageService, useValue: mockStorageService },
+        { provide: ModelCatalogService, useValue: mockModelCatalog },
       ],
     }).compile();
 
@@ -70,5 +78,84 @@ describe('ChatroomsService', () => {
     expect(mockChatroomsRepository.findManyByOwner).toHaveBeenCalledWith(
       userScope,
     );
+  });
+
+  describe('model settings', () => {
+    it('saves an installed model, creativity and reply length', async () => {
+      mockChatroomsRepository.findByIdAndOwner.mockResolvedValue({
+        id: 1n,
+        userId: 1n,
+        guestSessionId: null,
+        name: 'A',
+        profileImageUrl: null,
+      });
+      mockChatroomsRepository.update.mockResolvedValue({
+        id: 1n,
+        userId: 1n,
+        guestSessionId: null,
+      });
+
+      await service.update(
+        { kind: 'user', userId: 1n },
+        1,
+        { chatModel: 'qwen2.5:3b', creativity: 0.2, replyLength: 'short' },
+        'http://x',
+      );
+
+      expect(mockChatroomsRepository.update).toHaveBeenCalledWith(
+        1n,
+        expect.objectContaining({
+          chatModel: 'qwen2.5:3b',
+          creativity: 0.2,
+          replyLength: 'short',
+        }),
+      );
+    });
+
+    it('rejects a model that is not installed', async () => {
+      mockChatroomsRepository.findByIdAndOwner.mockResolvedValue({
+        id: 1n,
+        userId: 1n,
+        guestSessionId: null,
+      });
+      await expect(
+        service.update(
+          { kind: 'user', userId: 1n },
+          1,
+          { chatModel: 'llama-405b' },
+          'http://x',
+        ),
+      ).rejects.toThrow('not installed');
+      expect(mockChatroomsRepository.update).not.toHaveBeenCalled();
+    });
+
+    it('resets settings to the default with null and leaves unsent ones alone', async () => {
+      mockChatroomsRepository.findByIdAndOwner.mockResolvedValue({
+        id: 1n,
+        userId: 1n,
+        guestSessionId: null,
+      });
+      mockChatroomsRepository.update.mockResolvedValue({
+        id: 1n,
+        userId: 1n,
+        guestSessionId: null,
+      });
+
+      await service.update(
+        { kind: 'user', userId: 1n },
+        1,
+        { chatModel: null },
+        'http://x',
+      );
+
+      const data = (
+        mockChatroomsRepository.update.mock.calls[0] as [
+          bigint,
+          Record<string, unknown>,
+        ]
+      )[1];
+      expect(data.chatModel).toBeNull();
+      expect('creativity' in data).toBe(false);
+    });
   });
 });

@@ -7,6 +7,7 @@ import { ChatroomsModule } from './chatrooms/chatrooms.module';
 import { MessagesModule } from './messages/messages.module';
 import { NotificationsModule } from './notifications/services/notifications.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { ScheduledMessagesModule } from './scheduled-messages/scheduled-messages.module';
 import { TasksModule } from './tasks/tasks.module';
 import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
@@ -31,6 +32,7 @@ const assetsRootPath = resolveAssetsDir(process.env.ASSETS_DIR);
     PrismaModule,
     InferenceModule,
     TasksModule,
+    ScheduledMessagesModule,
     AuthModule,
     HealthCheckModule,
     ConnectorsModule,

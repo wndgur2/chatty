@@ -462,3 +462,32 @@ Sent when a connector tool starts (`running`) and when it finishes (`done` / `fa
   ```
 
 `GET /api/chatrooms/:id/messages` also returns `toolCalls` (same shape) on AI messages that used tools.
+
+
+## Buddy model settings
+
+`POST /api/chatrooms` and `PATCH /api/chatrooms/:id` (multipart) accept optional fields:
+
+| Field | Values | Default when empty |
+|---|---|---|
+| `chatModel` | an installed model id from `GET /api/models` | server default (`OLLAMA_CHAT_MODEL`) |
+| `creativity` | number 0 to 1.5 (sampling temperature) | 0.8 |
+| `replyLength` | `short`, `normal`, `long` | `normal` |
+
+Send `""` to reset a field to the default. A model that is not installed is rejected with 400; a buddy whose model was later removed falls back to the default.
+
+### `GET /api/models`
+
+```json
+{ "defaultModel": "qwen2.5:1.5b", "models": [{ "id": "qwen2.5:1.5b", "label": "Qwen2.5 1.5B", "sizeBytes": 986061892, "supportsTools": true }] }
+```
+
+## Scheduled messages
+
+The server sends a scheduled message as the user at `sendAt`, the buddy replies, and a push notification goes out when the reply is ready. Open chats get the user message through the `user_message_created` socket event (`{ chatroomId, message }`).
+
+- `GET /api/chatrooms/:id/scheduled-messages` lists pending ones, soonest first.
+- `POST /api/chatrooms/:id/scheduled-messages` with `{ "content": "...", "sendAt": "2026-12-21T00:00:00Z", "repeat": "none|daily|weekdays|weekly", "timezone": "Asia/Seoul" }`. `sendAt` must be in the future and within a year; up to 20 per chat.
+- `DELETE /api/chatrooms/:id/scheduled-messages/:scheduledId` cancels one (204).
+
+A one-off is removed once sent; a repeating one moves to its next time (same local time of day in `timezone`, weekends skipped for `weekdays`). Missed runs while the server was down are sent once, not once per missed day.

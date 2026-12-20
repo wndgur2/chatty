@@ -5,6 +5,8 @@ import ModalFooter from '../../../shared/ui/ModalFooter'
 import ChatroomConfiguration from '../../chatrooms/components/ChatroomConfiguration'
 import type { UpdateChatroomRequest, Chatroom } from '../../../types/api'
 import { useProfileImageInput } from '../../chatrooms/hooks/useProfileImageInput'
+import BuddyModelSettingsFields from '../../chatrooms/components/BuddyModelSettingsFields'
+import { modelSettingsOf, sameModelSettings } from '../../chatrooms/lib/modelSettings'
 
 export interface EditChatroomModalProps {
   isOpen: boolean
@@ -25,6 +27,8 @@ export default function EditChatroomModal({
 }: EditChatroomModalProps) {
   const [name, setName] = useState(chatroom?.name || '')
   const [basePrompt, setBasePrompt] = useState(chatroom?.basePrompt || '')
+  const [modelSettings, setModelSettings] = useState(() => modelSettingsOf(chatroom))
+  const modelChanged = !sameModelSettings(modelSettings, modelSettingsOf(chatroom))
   const { profileImage, setProfileImage, previewUrl, clearProfileImage, fileInputRef } =
     useProfileImageInput()
   const [submitState, submitAction, isSubmitting] = useActionState(
@@ -44,6 +48,7 @@ export default function EditChatroomModal({
           name: nextName,
           basePrompt: nextBasePrompt,
           ...(profileImage && { profileImage }),
+          ...(modelChanged && modelSettings),
         }),
       )
       return { error: '' }
@@ -66,6 +71,7 @@ export default function EditChatroomModal({
   const hasChanges =
     basePrompt.trim() !== chatroom?.basePrompt ||
     !!profileImage ||
+    modelChanged ||
     name.trim() !== chatroom?.name?.trim()
 
   return (
@@ -84,6 +90,12 @@ export default function EditChatroomModal({
           fileInputRef={fileInputRef}
           onProfileImageChange={(e) => setProfileImage(e.target.files?.[0] || undefined)}
           onClearProfileImage={handleClearImage}
+        />
+        <BuddyModelSettingsFields
+          idPrefix="edit-chatroom"
+          value={modelSettings}
+          onChange={setModelSettings}
+          disabled={isBusy}
         />
         {submitState.error ? <p className="text-sm text-red-600">{submitState.error}</p> : null}
 

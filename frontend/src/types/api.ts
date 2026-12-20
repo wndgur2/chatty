@@ -4,8 +4,55 @@ export interface Chatroom {
   name: string
   basePrompt: string | null
   profileImageUrl: string | null
+  /** Model id for this buddy; null uses the server default. */
+  chatModel?: string | null
+  /** Sampling temperature; null uses the default. */
+  creativity?: number | null
+  replyLength?: ReplyLength | null
   createdAt: string // ISO 8601 Date string
   updatedAt?: string // ISO 8601 Date string
+}
+
+export type ReplyLength = 'short' | 'normal' | 'long'
+
+/** Model settings of a buddy. null resets one to the default. */
+export interface BuddyModelSettings {
+  chatModel: string | null
+  creativity: number | null
+  replyLength: ReplyLength | null
+}
+
+export interface ChatModel {
+  id: string
+  label: string
+  sizeBytes?: number
+  /** Whether the model can use connected apps; undefined when unknown. */
+  supportsTools?: boolean
+}
+
+export interface ChatModelList {
+  defaultModel: string
+  models: ChatModel[]
+}
+
+export type ScheduleRepeat = 'none' | 'daily' | 'weekdays' | 'weekly'
+
+export interface ScheduledMessage {
+  id: string
+  chatroomId: string
+  content: string
+  /** Next send time, ISO 8601. */
+  sendAt: string
+  repeat: ScheduleRepeat
+  timezone: string
+  createdAt: string
+}
+
+export interface CreateScheduledMessageRequest {
+  content: string
+  sendAt: string
+  repeat: ScheduleRepeat
+  timezone: string
 }
 
 export interface Message {
@@ -29,13 +76,13 @@ export interface ToolCall {
 }
 
 // Custom request/response structures
-export interface CreateChatroomRequest {
+export interface CreateChatroomRequest extends Partial<BuddyModelSettings> {
   name: string
   basePrompt: string
   profileImage?: File | Blob
 }
 
-export interface UpdateChatroomRequest {
+export interface UpdateChatroomRequest extends Partial<BuddyModelSettings> {
   name?: string
   basePrompt?: string
   profileImage?: File | Blob

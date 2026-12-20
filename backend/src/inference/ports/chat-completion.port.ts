@@ -22,6 +22,8 @@ export type ResponseFormat =
     };
 
 export interface ChatCompletionRequest {
+  /** Provider model id; the configured default when left out. */
+  model?: string;
   messages: ChatMessage[];
   systemPrompt: string;
   decoding?: DecodingOptions;

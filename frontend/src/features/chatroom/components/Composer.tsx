@@ -1,6 +1,8 @@
 import { memo, type FormEvent, type KeyboardEvent, type RefObject } from 'react'
 import { Send } from 'lucide-react'
 import Button from '../../../shared/ui/Button'
+import SchedulePopover from './SchedulePopover'
+import type { ScheduleRepeat } from '../../../types/api'
 
 interface ComposerProps {
   inputValue: string
@@ -9,6 +11,8 @@ interface ComposerProps {
   onSubmit: (e: FormEvent) => void
   onInputFocus?: () => void
   inputRef: RefObject<HTMLTextAreaElement | null>
+  /** Shows a clock button that schedules the typed message. */
+  onSchedule?: (sendAt: Date, repeat: ScheduleRepeat) => Promise<void>
 }
 
 function ComposerComponent({
@@ -18,6 +22,7 @@ function ComposerComponent({
   onSubmit,
   onInputFocus,
   inputRef,
+  onSchedule,
 }: ComposerProps) {
   const lineCount = inputValue.split('\n').length
   const textareaRows = Math.min(Math.max(lineCount, 1), 6)
@@ -49,6 +54,7 @@ function ComposerComponent({
           />
         </div>
       </div>
+      {onSchedule ? <SchedulePopover message={inputValue} onSchedule={onSchedule} /> : null}
       <Button
         type="submit"
         className="rounded-full h-11 w-11 shrink-0 p-0 shadow-sm"

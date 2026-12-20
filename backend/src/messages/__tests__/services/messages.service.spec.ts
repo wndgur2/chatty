@@ -19,6 +19,7 @@ import {
 } from '../../../inference/prompts/chat-system.prompt';
 import { ChatGenerationService } from '../../../inference/tasks/chat-generation.service';
 import { ConnectorToolRunnerService } from '../../../connectors/services/connector-tool-runner.service';
+import { ModelCatalogService } from '../../../inference/services/model-catalog.service';
 
 const mockMessageHistoryService = { findHistory: jest.fn() };
 const mockMessageSendService = { saveUserMessage: jest.fn() };
@@ -27,8 +28,14 @@ const mockMessageStreamService = {
   streamChunk: jest.fn(),
   streamComplete: jest.fn(),
   discard: jest.fn(),
+  userMessage: jest.fn(),
 };
 const mockChatGenerationService = { generate: jest.fn() };
+const mockModelCatalog = {
+  resolve: jest.fn((model?: string | null) =>
+    Promise.resolve(model ?? undefined),
+  ),
+};
 const mockMessagesRepository = {
   createMessage: jest.fn(),
   findRecent: jest.fn(),
@@ -98,6 +105,7 @@ describe('MessagesService', () => {
           provide: ConnectorToolRunnerService,
           useValue: mockConnectorToolRunner,
         },
+        { provide: ModelCatalogService, useValue: mockModelCatalog },
       ],
     }).compile();
 
@@ -188,7 +196,7 @@ describe('MessagesService', () => {
     expect(mockMemoryExtractorService.extractOlderMessage).toHaveBeenCalledWith(
       1,
     );
-    expect(processMock).toHaveBeenCalledWith(1);
+    expect(processMock).toHaveBeenCalledWith(1, false, {});
 
     processMock.mockRestore();
   });
@@ -364,6 +372,59 @@ describe('MessagesService', () => {
     );
   });
 
+  it('uses the buddy model, creativity and reply length', async () => {
+    mockChatroomStateRepository.findById.mockResolvedValue({
+      id: 1n,
+      userId: 2n,
+      name: 'Room',
+      basePrompt: 'You are helpful.',
+      chatModel: 'qwen2.5:3b',
+      creativity: 0.2,
+      replyLength: 'short',
+    });
+    mockMessagesRepository.findRecent.mockResolvedValue([
+      {
+        id: 1n,
+        chatroomId: 1n,
+        sender: 'user',
+        content: 'hey',
+        createdAt: new Date(),
+      },
+    ]);
+    mockChatGenerationService.generate.mockResolvedValue('hi');
+    mockMessagesRepository.createMessage.mockResolvedValue({ id: 9n });
+
+    await service.processBackgroundMessage(1, false);
+
+    const [, systemPrompt, , opts] = mockChatGenerationService.generate.mock
+      .calls[0] as [unknown, string, unknown, Record<string, unknown>];
+    expect(opts).toMatchObject({ model: 'qwen2.5:3b', creativity: 0.2 });
+    expect(systemPrompt).toContain('Keep replies short');
+    expect(mockModelCatalog.resolve).toHaveBeenCalledWith('qwen2.5:3b');
+  });
+
+  it('sends a scheduled message as the user and notifies on the reply', async () => {
+    const saved = {
+      id: '50',
+      chatroomId: '1',
+      sender: 'user',
+      content: 'Daily brief',
+    };
+    mockMessageSendService.saveUserMessage.mockResolvedValue(saved);
+    const processMock = jest
+      .spyOn(service, 'processBackgroundMessage')
+      .mockResolvedValue(undefined);
+
+    await service.sendScheduled(1, 'Daily brief');
+
+    expect(mockMessageSendService.saveUserMessage).toHaveBeenCalledWith(1, {
+      content: 'Daily brief',
+    });
+    expect(mockMessageStreamService.userMessage).toHaveBeenCalledWith(1, saved);
+    expect(processMock).toHaveBeenCalledWith(1, false, { notify: true });
+    processMock.mockRestore();
+  });
+
   it('drops a proactive message that repeats the last AI message', async () => {
     mockChatroomStateRepository.findById.mockResolvedValue({
       id: 1n,
@@ -433,7 +494,7 @@ describe('MessagesService', () => {
       [{ role: 'user', content: 'hello' }],
       `${NORMAL_CHAT_BASE_SYSTEM}\n\nYou are helpful.`,
       expect.any(Function),
-      undefined,
+      {},
     );
   });
 
@@ -665,7 +726,7 @@ describe('MessagesService', () => {
       [{ role: 'user', content: 'hey' }],
       NORMAL_CHAT_BASE_SYSTEM,
       expect.any(Function),
-      undefined,
+      {},
     );
   });
 });

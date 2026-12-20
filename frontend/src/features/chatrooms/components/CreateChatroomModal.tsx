@@ -3,6 +3,8 @@ import Modal from '../../../shared/ui/Modal'
 import Button from '../../../shared/ui/Button'
 import ModalFooter from '../../../shared/ui/ModalFooter'
 import ChatroomConfiguration from './ChatroomConfiguration'
+import BuddyModelSettingsFields from './BuddyModelSettingsFields'
+import { DEFAULT_MODEL_SETTINGS, sameModelSettings } from '../lib/modelSettings'
 import type { CreateChatroomRequest } from '../../../types/api'
 import { useProfileImageInput } from '../hooks/useProfileImageInput'
 
@@ -21,6 +23,7 @@ export default function CreateChatroomModal({
 }: CreateChatroomModalProps) {
   const [name, setName] = useState('')
   const [basePrompt, setBasePrompt] = useState('')
+  const [modelSettings, setModelSettings] = useState(DEFAULT_MODEL_SETTINGS)
   const { profileImage, setProfileImage, previewUrl, clearProfileImage, fileInputRef } =
     useProfileImageInput()
   const [submitState, submitAction, isSubmitting] = useActionState(
@@ -37,6 +40,7 @@ export default function CreateChatroomModal({
           name: nextName,
           basePrompt: nextBasePrompt,
           ...(profileImage && { profileImage }),
+          ...(!sameModelSettings(modelSettings, DEFAULT_MODEL_SETTINGS) && modelSettings),
         }),
       )
 
@@ -54,6 +58,7 @@ export default function CreateChatroomModal({
   const handleClose = () => {
     setName('')
     setBasePrompt('')
+    setModelSettings(DEFAULT_MODEL_SETTINGS)
     handleClearImage()
     onClose()
   }
@@ -74,6 +79,12 @@ export default function CreateChatroomModal({
           fileInputRef={fileInputRef}
           onProfileImageChange={(e) => setProfileImage(e.target.files?.[0] || undefined)}
           onClearProfileImage={handleClearImage}
+        />
+        <BuddyModelSettingsFields
+          idPrefix="chatroom"
+          value={modelSettings}
+          onChange={setModelSettings}
+          disabled={isBusy}
         />
         {submitState.error ? <p className="text-sm text-red-600">{submitState.error}</p> : null}
 

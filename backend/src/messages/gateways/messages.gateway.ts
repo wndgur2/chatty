@@ -63,6 +63,13 @@ export class MessagesGateway {
     });
   }
 
+  /** A user message the server sent on the user's behalf. */
+  emitUserMessage(chatroomId: number, message: unknown) {
+    this.server
+      .to(`chatroom_${chatroomId}`)
+      .emit('user_message_created', { chatroomId, message });
+  }
+
   /** The streamed AI message was dropped and will not be saved. */
   discardToRoom(chatroomId: number) {
     this.server

@@ -144,6 +144,20 @@ describe('ChatGenerationService', () => {
       expect(onChunk).toHaveBeenLastCalledWith('Sunny, 20C');
     });
 
+    it('passes the buddy model and creativity to the provider', async () => {
+      streamMock.mockReturnValueOnce(mockStream([{ delta: 'ok' }]));
+
+      await service.generate([], 'sys', undefined, {
+        model: 'qwen2.5:3b',
+        creativity: 0.2,
+      });
+
+      expect(streamMock.mock.calls[0][0]).toMatchObject({
+        model: 'qwen2.5:3b',
+      });
+      expect(streamMock.mock.calls[0][0].decoding?.temperature).toBe(0.2);
+    });
+
     it('adds the reminder after each tool result', async () => {
       streamMock
         .mockReturnValueOnce(

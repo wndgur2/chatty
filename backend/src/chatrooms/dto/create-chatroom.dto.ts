@@ -1,6 +1,7 @@
 import { IsString, IsNotEmpty } from 'class-validator';
+import { BuddyModelSettingsDto } from './buddy-model-settings.dto';
 
-export class CreateChatroomDto {
+export class CreateChatroomDto extends BuddyModelSettingsDto {
   @IsString()
   @IsNotEmpty()
   name!: string;

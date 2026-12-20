@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { io, Socket } from 'socket.io-client'
 import { getMessagesQueryKey } from '../queryKeys'
+import { scheduledMessageKeys } from './useScheduledMessages'
 import type { Message, ToolCall } from '../../../types/api'
 
 const useDevProxy =
@@ -71,6 +72,18 @@ export const useWebSocketStream = (chatroomId: number) => {
     },
   )
 
+  /** A message the server sent for the user, e.g. a scheduled one. */
+  const handleUserMessageCreated = useEffectEvent(
+    (payload: { chatroomId: number; message: Message & { id: number | string } }) => {
+      if (payload.chatroomId !== chatroomId) return
+      const message = { ...payload.message, id: Number(payload.message.id) }
+      queryClient.setQueryData<Message[]>(getMessagesQueryKey(chatroomId), (old = []) =>
+        old.some((m) => m.id === message.id) ? old : [...old, message],
+      )
+      queryClient.invalidateQueries({ queryKey: scheduledMessageKeys.chatroom(chatroomId) })
+    },
+  )
+
   const handleMessageDiscarded = useEffectEvent((payload: { chatroomId: number }) => {
     if (payload.chatroomId !== chatroomId) return
     setStreamingContent('')
@@ -104,6 +117,7 @@ export const useWebSocketStream = (chatroomId: number) => {
     socket.on('ai_message_chunk', handleMessageChunk)
     socket.on('ai_message_complete', handleMessageComplete)
     socket.on('ai_message_discarded', handleMessageDiscarded)
+    socket.on('user_message_created', handleUserMessageCreated)
     socket.on('ai_tool_call', handleToolCall)
 
     socket.on('disconnect', () => {
@@ -117,6 +131,7 @@ export const useWebSocketStream = (chatroomId: number) => {
       socketRef.current.off('ai_message_chunk', handleMessageChunk)
       socketRef.current.off('ai_message_complete', handleMessageComplete)
       socketRef.current.off('ai_message_discarded', handleMessageDiscarded)
+      socketRef.current.off('user_message_created', handleUserMessageCreated)
       socketRef.current.off('ai_tool_call', handleToolCall)
       socketRef.current.emit('leaveRoom', { chatroomId })
       socketRef.current.disconnect()

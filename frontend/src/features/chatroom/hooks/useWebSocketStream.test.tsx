@@ -192,4 +192,35 @@ describe('useWebSocketStream', () => {
     expect(result.current.streamingContent).toBe('')
     expect(queryClient.getQueryData<Message[]>(getMessagesQueryKey(chatroomId))).toEqual([])
   })
+
+  it('adds a message the server sent for the user, once', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    const chatroomId = 5
+    queryClient.setQueryData<Message[]>(getMessagesQueryKey(chatroomId), [])
+    renderHook(() => useWebSocketStream(chatroomId), { wrapper: createWrapper(queryClient) })
+    await waitFor(() => {
+      expect(mockSocket.handlers.user_message_created).toBeTypeOf('function')
+    })
+    const message = {
+      id: '50',
+      sender: 'user',
+      content: 'Daily brief',
+      createdAt: '2026-12-21T00:00:00Z',
+    }
+
+    act(() => {
+      mockSocket.handlers.user_message_created({ chatroomId, message })
+      mockSocket.handlers.user_message_created({ chatroomId, message })
+      mockSocket.handlers.user_message_created({
+        chatroomId: 99,
+        message: { ...message, id: '51' },
+      })
+    })
+
+    expect(queryClient.getQueryData<Message[]>(getMessagesQueryKey(chatroomId))).toEqual([
+      { ...message, id: 50 },
+    ])
+  })
 })

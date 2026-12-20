@@ -1,4 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { ModelCatalogService } from '../../inference/services/model-catalog.service';
+import type { BuddyModelSettingsDto } from '../dto/buddy-model-settings.dto';
 import { CreateChatroomDto } from '../dto/create-chatroom.dto';
 import { UpdateChatroomDto } from '../dto/update-chatroom.dto';
 import { StorageService } from '../../infrastructure/storage/storage.service';
@@ -11,6 +17,7 @@ export class ChatroomsService {
   constructor(
     private readonly chatroomsRepository: ChatroomsRepository,
     private readonly storageService: StorageService,
+    private readonly modelCatalog: ModelCatalogService,
   ) {}
 
   async findAll(scope: OwnerScope) {
@@ -24,6 +31,7 @@ export class ChatroomsService {
     baseUrl: string,
     file?: Express.Multer.File,
   ) {
+    const modelSettings = await this.modelSettings(dto);
     let profileImageUrl: string | null = null;
     if (file) {
       profileImageUrl = await this.storageService.saveProfileImage(
@@ -42,6 +50,7 @@ export class ChatroomsService {
       name: dto.name,
       basePrompt: dto.basePrompt,
       profileImageUrl,
+      ...modelSettings,
     });
     return serializeChatroom(created);
   }
@@ -59,6 +68,7 @@ export class ChatroomsService {
     file?: Express.Multer.File,
   ) {
     const chatroom = await this.getOwnedChatroomOrThrow(scope, id);
+    const modelSettings = await this.modelSettings(dto);
 
     let profileImageUrl = chatroom.profileImageUrl;
     if (file) {
@@ -71,6 +81,7 @@ export class ChatroomsService {
       ...(dto.name && { name: dto.name }),
       ...(dto.basePrompt && { basePrompt: dto.basePrompt }),
       profileImageUrl,
+      ...modelSettings,
     });
     return serializeChatroom(updated);
   }
@@ -95,6 +106,9 @@ export class ChatroomsService {
       name: `${source.name} (Clone)`,
       basePrompt: source.basePrompt,
       profileImageUrl: source.profileImageUrl,
+      chatModel: source.chatModel,
+      creativity: source.creativity,
+      replyLength: source.replyLength,
     });
     return serializeChatroom(cloned);
   }
@@ -110,6 +124,9 @@ export class ChatroomsService {
           name: `${source.name} (Branch)`,
           basePrompt: source.basePrompt,
           profileImageUrl: source.profileImageUrl,
+          chatModel: source.chatModel,
+          creativity: source.creativity,
+          replyLength: source.replyLength,
         },
       });
 
@@ -142,5 +159,18 @@ export class ChatroomsService {
       throw new NotFoundException('Chatroom not found');
     }
     return chatroom;
+  }
+
+  /** Only the settings the request sent; null resets one to the default. */
+  private async modelSettings(dto: BuddyModelSettingsDto) {
+    if (dto.chatModel && !(await this.modelCatalog.isInstalled(dto.chatModel)))
+      throw new BadRequestException(
+        `Model "${dto.chatModel}" is not installed on this server.`,
+      );
+    return {
+      ...(dto.chatModel !== undefined && { chatModel: dto.chatModel }),
+      ...(dto.creativity !== undefined && { creativity: dto.creativity }),
+      ...(dto.replyLength !== undefined && { replyLength: dto.replyLength }),
+    };
   }
 }

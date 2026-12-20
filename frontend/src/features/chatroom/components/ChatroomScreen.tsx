@@ -4,6 +4,14 @@ import Button from '../../../shared/ui/Button'
 import ConfirmModal from '../../../shared/ui/ConfirmModal'
 import MessageList from './MessageList'
 import Composer from './Composer'
+import ScheduledMessagesBar from './ScheduledMessagesBar'
+import {
+  useCreateScheduledMessage,
+  useDeleteScheduledMessage,
+  useScheduledMessages,
+} from '../hooks/useScheduledMessages'
+import { browserTimeZone } from '../lib/schedule'
+import type { ScheduleRepeat } from '../../../types/api'
 import { useChatroom } from '../hooks/useChatroom'
 import { useMessages } from '../hooks/useMessages'
 import { useChatroomActions } from '../hooks/useChatroomActions'
@@ -21,6 +29,9 @@ export default function ChatroomScreen({ chatroomId }: ChatroomScreenProps) {
   const { data: chatroom, isLoading: isChatroomLoading } = useChatroom(chatroomId)
   const { data: messages = [], isLoading: isMessagesLoading } = useMessages(chatroomId)
   const { isTyping, streamingContent, liveToolCalls } = useWebSocketStream(chatroomId)
+  const { data: scheduledMessages = [] } = useScheduledMessages(chatroomId)
+  const createScheduled = useCreateScheduledMessage(chatroomId)
+  const deleteScheduled = useDeleteScheduledMessage(chatroomId)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const [isConnectorsOpen, setIsConnectorsOpen] = useState(false)
 
@@ -104,6 +115,8 @@ export default function ChatroomScreen({ chatroomId }: ChatroomScreenProps) {
             size="icon"
             className="h-8 w-8 text-gray-500"
             onClick={() => setIsBranchConfirmOpen(true)}
+            aria-label="Branch chat"
+            title="Branch chat"
           >
             <Split className="h-4 w-4" />
           </Button>
@@ -112,6 +125,8 @@ export default function ChatroomScreen({ chatroomId }: ChatroomScreenProps) {
             size="icon"
             className="h-8 w-8 text-gray-500"
             onClick={() => setIsCloneConfirmOpen(true)}
+            aria-label="Clone chat"
+            title="Clone chat"
           >
             <Copy className="h-4 w-4" />
           </Button>
@@ -120,6 +135,8 @@ export default function ChatroomScreen({ chatroomId }: ChatroomScreenProps) {
             size="icon"
             className="h-8 w-8 text-gray-500"
             onClick={() => setIsEditModalOpen(true)}
+            aria-label="Buddy settings"
+            title="Buddy settings"
           >
             <MoreVertical className="h-4 w-4" />
           </Button>
@@ -147,6 +164,10 @@ export default function ChatroomScreen({ chatroomId }: ChatroomScreenProps) {
           paddingBottom: 'calc(0.5rem + env(safe-area-inset-bottom, 0px))',
         }}
       >
+        <ScheduledMessagesBar
+          items={scheduledMessages}
+          onCancel={(id) => deleteScheduled.mutate({ chatroomId, id })}
+        />
         <Composer
           inputRef={inputRef}
           inputValue={inputValue}
@@ -154,6 +175,18 @@ export default function ChatroomScreen({ chatroomId }: ChatroomScreenProps) {
           onInputChange={setInputValue}
           onInputFocus={handleComposerFocus}
           onSubmit={(event) => handleSendMessage(event, inputRef)}
+          onSchedule={async (sendAt: Date, repeat: ScheduleRepeat) => {
+            await createScheduled.mutateAsync({
+              chatroomId,
+              data: {
+                content: inputValue.trim(),
+                sendAt: sendAt.toISOString(),
+                repeat,
+                timezone: browserTimeZone(),
+              },
+            })
+            setInputValue('')
+          }}
         />
         <div className="text-center mt-1.5 mb-0.5 px-4">
           <span className="text-[11px] text-gray-400 leading-snug">

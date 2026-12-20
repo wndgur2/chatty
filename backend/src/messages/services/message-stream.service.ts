@@ -28,6 +28,11 @@ export class MessageStreamService {
     );
   }
 
+  /** A user message the server sent (e.g. a scheduled one). */
+  userMessage(chatroomId: number, message: unknown) {
+    this.gateway.emitUserMessage(chatroomId, message);
+  }
+
   discard(chatroomId: number) {
     this.gateway.discardToRoom(chatroomId);
   }
