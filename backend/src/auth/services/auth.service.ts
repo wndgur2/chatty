@@ -116,6 +116,24 @@ export class AuthService {
         data: { userId: userIdBigInt, guestSessionId: null },
       });
 
+      // The member's own connection wins when both connected the same service.
+      const memberConnections = await tx.connectorConnection.findMany({
+        where: { userId: userIdBigInt },
+        select: { connectorId: true },
+      });
+      if (memberConnections.length > 0) {
+        await tx.connectorConnection.deleteMany({
+          where: {
+            guestSessionId,
+            connectorId: { in: memberConnections.map((c) => c.connectorId) },
+          },
+        });
+      }
+      await tx.connectorConnection.updateMany({
+        where: { guestSessionId },
+        data: { userId: userIdBigInt, guestSessionId: null },
+      });
+
       await tx.guestSession.update({
         where: { id: guestSessionId },
         data: {

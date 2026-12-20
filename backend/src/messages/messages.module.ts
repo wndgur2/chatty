@@ -11,9 +11,16 @@ import { MessagesRepository } from './repositories/messages.repository';
 import { ChatroomStateRepository } from './repositories/chatroom-state.repository';
 import { InferenceModule } from '../inference/inference.module';
 import { MemoryModule } from './memory/memory.module';
+import { ConnectorsModule } from '../connectors/connectors.module';
 
 @Module({
-  imports: [PrismaModule, InferenceModule, NotificationsModule, MemoryModule],
+  imports: [
+    PrismaModule,
+    InferenceModule,
+    NotificationsModule,
+    MemoryModule,
+    ConnectorsModule,
+  ],
   providers: [
     MessagesService,
     MessagesGateway,

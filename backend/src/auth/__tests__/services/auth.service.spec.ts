@@ -134,6 +134,11 @@ describe('AuthService', () => {
       userDevice: {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
+      connectorConnection: {
+        findMany: jest.fn().mockResolvedValue([{ connectorId: 'github' }]),
+        deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
     };
     mockPrisma.$transaction.mockImplementation(
       async (fn: (tx: typeof txMocks) => Promise<unknown>) => fn(txMocks),
@@ -158,6 +163,13 @@ describe('AuthService', () => {
       data: { userId: 99n, guestSessionId: null },
     });
     expect(txMocks.userDevice.updateMany).toHaveBeenCalledWith({
+      where: { guestSessionId: 'g1' },
+      data: { userId: 99n, guestSessionId: null },
+    });
+    expect(txMocks.connectorConnection.deleteMany).toHaveBeenCalledWith({
+      where: { guestSessionId: 'g1', connectorId: { in: ['github'] } },
+    });
+    expect(txMocks.connectorConnection.updateMany).toHaveBeenCalledWith({
       where: { guestSessionId: 'g1' },
       data: { userId: 99n, guestSessionId: null },
     });

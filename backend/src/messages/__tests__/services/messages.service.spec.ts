@@ -18,6 +18,7 @@ import {
   STABLE_VOLUNTARY_ALIGNMENT,
 } from '../../../inference/prompts/chat-system.prompt';
 import { ChatGenerationService } from '../../../inference/tasks/chat-generation.service';
+import { ConnectorToolRunnerService } from '../../../connectors/services/connector-tool-runner.service';
 
 const mockMessageHistoryService = { findHistory: jest.fn() };
 const mockMessageSendService = { saveUserMessage: jest.fn() };
@@ -56,6 +57,9 @@ const mockMemoryRetrieverService = {
 const mockConfigService = {
   get: jest.fn((key: string, fallback: number) => fallback),
 };
+const mockConnectorToolRunner = {
+  buildForChatroom: jest.fn().mockResolvedValue(null),
+};
 
 const userScope = { kind: 'user' as const, userId: 1n };
 
@@ -89,6 +93,10 @@ describe('MessagesService', () => {
           useValue: mockMemoryRetrieverService,
         },
         { provide: ConfigService, useValue: mockConfigService },
+        {
+          provide: ConnectorToolRunnerService,
+          useValue: mockConnectorToolRunner,
+        },
       ],
     }).compile();
 
@@ -108,6 +116,7 @@ describe('MessagesService', () => {
       canonical: [],
       snippets: [],
     });
+    mockConnectorToolRunner.buildForChatroom.mockResolvedValue(null);
     mockConfigService.get.mockImplementation(
       (key: string, fallback: number) => fallback,
     );
@@ -391,6 +400,98 @@ describe('MessagesService', () => {
       expect.any(Function),
       undefined,
     );
+  });
+
+  it('offers connector tools on replies and records the tool calls', async () => {
+    mockChatroomStateRepository.findById.mockResolvedValue({
+      id: 1n,
+      userId: 2n,
+      name: 'Room',
+      basePrompt: 'You are helpful.',
+    });
+    mockMessagesRepository.findRecent.mockResolvedValue([
+      {
+        id: 1n,
+        chatroomId: 1n,
+        sender: 'user',
+        content: 'weather in Seoul?',
+        createdAt: new Date(),
+      },
+    ]);
+    const toolkit = {
+      definitions: [{ name: 'weather__get_forecast', description: 'x' }],
+      connectorNames: ['Weather'],
+      calls: [] as { connectorId: string; tool: string; ok: boolean }[],
+      execute: jest.fn().mockResolvedValue('{"ok":true}'),
+    };
+    mockConnectorToolRunner.buildForChatroom.mockResolvedValue(toolkit);
+    mockChatGenerationService.generate.mockImplementation(
+      async (
+        _history: unknown,
+        _system: string,
+        _onChunk: unknown,
+        opts: {
+          tools: {
+            execute: (n: string, a: Record<string, unknown>) => Promise<string>;
+          };
+        },
+      ) => {
+        await opts.tools.execute('weather__get_forecast', {
+          location: 'Seoul',
+        });
+        toolkit.calls.push({
+          connectorId: 'weather',
+          tool: 'get_forecast',
+          ok: true,
+        });
+        return 'It is sunny.';
+      },
+    );
+    mockMessagesRepository.createMessage.mockResolvedValue({ id: 5n });
+
+    await service.processBackgroundMessage(1, false);
+
+    const [, systemPrompt, , opts] = mockChatGenerationService.generate.mock
+      .calls[0] as [
+      unknown,
+      string,
+      unknown,
+      { tools: { definitions: unknown[] } },
+    ];
+    expect(systemPrompt).toContain('## Connected services');
+    expect(systemPrompt).toContain('Weather');
+    expect(opts.tools.definitions).toEqual(toolkit.definitions);
+    expect(toolkit.execute).toHaveBeenCalledWith('weather__get_forecast', {
+      location: 'Seoul',
+    });
+    expect(mockMessagesRepository.createMessage).toHaveBeenCalledWith(
+      1n,
+      'ai',
+      'It is sunny.',
+      expect.objectContaining({
+        triggerContext: {
+          toolCalls: [
+            { connectorId: 'weather', tool: 'get_forecast', ok: true },
+          ],
+        },
+      }),
+    );
+  });
+
+  it('does not load connector tools for proactive messages', async () => {
+    mockChatroomStateRepository.findById.mockResolvedValue({
+      id: 1n,
+      userId: 2n,
+      name: 'Room',
+      basePrompt: '',
+    });
+    mockMessagesRepository.findRecent.mockResolvedValue([]);
+    mockChatGenerationService.generate.mockResolvedValue('nudge');
+    mockMessagesRepository.createMessage.mockResolvedValue({ id: 6n });
+
+    await service.processBackgroundMessage(1, true);
+
+    expect(mockConnectorToolRunner.buildForChatroom).not.toHaveBeenCalled();
   });
 
   it('adds canonical memories and semantic snippets into system prompt before generation', async () => {

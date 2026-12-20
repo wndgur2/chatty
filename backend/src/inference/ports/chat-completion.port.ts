@@ -1,4 +1,4 @@
-import { ChatMessage } from '../shared/chat-message';
+import { ChatMessage, ChatToolCall } from '../shared/chat-message';
 
 export const CHAT_COMPLETION_PORT = Symbol('ChatCompletionPort');
 
@@ -32,6 +32,8 @@ export interface ChatCompletionRequest {
 
 export interface ChatCompletionStreamChunk {
   delta: string;
+  /** Tool calls the model asked for in this chunk. */
+  toolCalls?: ChatToolCall[];
 }
 
 export interface ChatCompletionPort {

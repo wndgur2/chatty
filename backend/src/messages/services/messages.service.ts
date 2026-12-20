@@ -8,6 +8,7 @@ import { MessageStreamService } from './message-stream.service';
 import { MessagesRepository } from '../repositories/messages.repository';
 import { ChatroomStateRepository } from '../repositories/chatroom-state.repository';
 import {
+  buildConnectorToolsPrompt,
   buildProactiveLastInstruction,
   NORMAL_CHAT_BASE_SYSTEM,
   STABLE_VOLUNTARY_ALIGNMENT,
@@ -23,6 +24,7 @@ import {
 } from '../memory/formatters/memory.formatter';
 import { ConfigService } from '@nestjs/config';
 import { parseConfigInt } from '../../common/utils/parse-config-number.util';
+import { ConnectorToolRunnerService } from '../../connectors/services/connector-tool-runner.service';
 
 const PROACTIVE_HISTORY_WINDOW_SIZE = 5;
 const DEFAULT_HISTORY_WINDOW_SIZE = 8;
@@ -43,6 +45,7 @@ export class MessagesService {
     private readonly memoryExtractorService: MemoryExtractorService,
     private readonly memoryRetrieverService: MemoryRetrieverService,
     private readonly configService: ConfigService,
+    private readonly connectorToolRunner: ConnectorToolRunnerService,
   ) {}
 
   async findHistory(
@@ -135,7 +138,24 @@ export class MessagesService {
       );
       const canonicalBlock = formatCanonicalMemories(canonical);
       const snippetsBlock = formatMemorySnippets(snippets);
-      const resolvedSystemPrompt = [systemPrompt, canonicalBlock, snippetsBlock]
+      // Connectors are offered only on replies, never on proactive messages.
+      const toolkit = proactive
+        ? null
+        : await this.connectorToolRunner
+            .buildForChatroom(chatroomId)
+            .catch((err) => {
+              this.logger.warn('Loading connector tools failed', err);
+              return null;
+            });
+      const toolsBlock = toolkit
+        ? buildConnectorToolsPrompt(toolkit.connectorNames)
+        : '';
+      const resolvedSystemPrompt = [
+        systemPrompt,
+        toolsBlock,
+        canonicalBlock,
+        snippetsBlock,
+      ]
         .filter((s) => s.length > 0)
         .join('\n\n');
 
@@ -152,7 +172,16 @@ export class MessagesService {
         history,
         resolvedSystemPrompt,
         (chunk) => this.messageStreamService.streamChunk(chatroomId, chunk),
-        proactive ? { proactive: true } : undefined,
+        proactive
+          ? { proactive: true }
+          : toolkit
+            ? {
+                tools: {
+                  definitions: toolkit.definitions,
+                  execute: (name, args) => toolkit.execute(name, args),
+                },
+              }
+            : undefined,
       );
 
       this.messageStreamService.setTyping(chatroomId, false);
@@ -165,7 +194,11 @@ export class MessagesService {
           triggerReason: proactive
             ? 'scheduler_evaluation_yes'
             : 'user_request',
-          triggerContext: proactive ? { source: 'scheduler' } : null,
+          triggerContext: proactive
+            ? { source: 'scheduler' }
+            : toolkit?.calls.length
+              ? { toolCalls: toolkit.calls }
+              : null,
         },
       );
       await this.chatroomStateRepository.resetDelay(chatRoomIdBigInt);
