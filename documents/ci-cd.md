@@ -4,6 +4,7 @@ This document describes the GitHub settings required for:
 
 - `.github/workflows/ci.yml`
 - `.github/workflows/cd.yml`
+- `.github/workflows/preview.yml`
 - `.github/workflows/git-convention.yml`
 
 ## 1) Repository and package settings
@@ -83,3 +84,41 @@ Production CD is tuned for safe, deterministic deploys on ARM infrastructure.
 - **Build concurrency**: `build-and-push` uses cancel-in-progress behavior so older queued builds are dropped when newer commits arrive.
 - **Deploy concurrency**: `deploy-production` is serialized and non-cancelable to avoid interrupted in-flight deploys.
 - **Stale-run guard**: deploy steps run only when the workflow SHA still matches the latest `main` head, so outdated runs do not deploy.
+
+## 7) Pull request previews
+
+`../.github/workflows/preview.yml` deploys each pull request that changes `backend/`, `frontend/` or `deploy/` to `https://pr-<n>.chatty.129-225-193-173.sslip.io`, comments the address, and removes the preview when the pull request closes. A daily run removes any preview that was missed.
+
+- **Isolation**: each preview has its own MySQL, Qdrant, uploads and random secrets, in the Compose project `chatty-pr-<n>`. It has no production data or secrets. Only Ollama is shared with production.
+- **Not available**: push notifications, because the previews have no Firebase settings.
+- **Data**: kept between pushes. If the new version does not start, the script retries once with an empty database.
+- **Limit**: 5 previews at a time. Preview containers have memory limits and a lower CPU priority than production.
+- **Pull requests from forks and Dependabot** get no preview.
+- **A pull request whose base branch does not contain the workflow** gets no preview until the base is updated from `main`.
+
+Repository secrets (not in the `production` environment):
+
+- `PREVIEW_HOST`, `PREVIEW_USER`: SSH host and user.
+- `PREVIEW_SSH_KEY`: private key whose `authorized_keys` entry is `restrict,command="/opt/chatty-previews/preview.sh"`.
+- `PREVIEW_KNOWN_HOSTS`: the server's host key lines.
+
+Server setup, which is also needed again after changing files in `deploy/preview/`:
+
+1. Copy `deploy/preview/*` to `/opt/chatty-previews`.
+2. Run `docker compose -f router.compose.yml up -d --force-recreate` there. The router listens on `127.0.0.1:8090`.
+3. Add this to the Caddyfile once:
+
+```
+{
+	on_demand_tls {
+		ask http://127.0.0.1:8090/ask
+	}
+}
+
+*.chatty.129-225-193-173.sslip.io {
+	tls {
+		on_demand
+	}
+	reverse_proxy 127.0.0.1:8090
+}
+```

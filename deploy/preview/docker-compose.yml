@@ -1,0 +1,80 @@
+# One pull request preview. Installed in /opt/chatty-previews and run by preview.sh
+# as the project chatty-pr-<n>. Only the router reaches it, through the chatty-previews network.
+x-limits: &limits
+  restart: unless-stopped
+  # Production containers have the default 1024, so they go first when the CPU is busy.
+  cpu_shares: 128
+
+services:
+  mysql:
+    <<: *limits
+    image: mysql:8.0
+    command: ["--performance-schema=OFF", "--innodb-buffer-pool-size=64M", "--skip-log-bin"]
+    mem_limit: 512m
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: chatty
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  backend:
+    <<: *limits
+    image: ghcr.io/wndgur2/chatty-backend:pr-${PR}
+    mem_limit: 512m
+    environment:
+      DATABASE_URL: mysql://root:${MYSQL_ROOT_PASSWORD}@mysql:3306/chatty
+      JWT_SECRET: ${JWT_SECRET}
+      CONNECTOR_SECRET_KEY: ${CONNECTOR_SECRET_KEY}
+      PUBLIC_ORIGIN: https://pr-${PR}.${PREVIEW_DOMAIN}
+      CORS_ORIGIN: https://pr-${PR}.${PREVIEW_DOMAIN}
+      # Shared with production. It holds no user data.
+      OLLAMA_HOST: http://host.docker.internal:11434
+      OLLAMA_CHAT_MODEL: qwen2.5:1.5b
+      OLLAMA_EVAL_MODEL: qwen2.5:1.5b
+      OLLAMA_EMBED_MODEL: all-minilm
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_COLLECTION: chat_memory
+      PORT: "8080"
+      ASSETS_DIR: /app/assets
+    volumes:
+      - backend_assets:/app/assets
+    depends_on:
+      mysql:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  qdrant:
+    <<: *limits
+    image: qdrant/qdrant:v1.12.4
+    mem_limit: 384m
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+  nginx:
+    <<: *limits
+    image: ghcr.io/wndgur2/chatty-nginx:pr-${PR}
+    mem_limit: 64m
+    depends_on:
+      - backend
+    networks:
+      default:
+      previews:
+        aliases:
+          - chatty-pr-${PR}
+
+networks:
+  previews:
+    name: chatty-previews
+    external: true
+
+volumes:
+  mysql_data:
+  backend_assets:
+  qdrant_data:
