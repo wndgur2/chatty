@@ -1,3 +1,4 @@
+import { scriptLanguage } from '../../common/utils/script-language';
 import type { ToolExecutionContext } from '../types/connector.types';
 import {
   pathSegment,
@@ -527,11 +528,70 @@ export const newsapiConnector = defineConnector({
 
 /* -------------------------------------------------------------- Wikipedia */
 
-function wikiLang(value: string | undefined): string {
-  const lang = (value ?? 'en').toLowerCase();
+function wikiLang(value: string | undefined, text: string): string {
+  const lang = (value ?? scriptLanguage(text)).toLowerCase();
   if (!/^[a-z]{2,3}(-[a-z]{2,8})?$/.test(lang))
     throw new ToolArgumentError('"language" must be a code like en or ko.');
   return lang;
+}
+
+type WikiSummary = {
+  title: string;
+  description?: string;
+  summary: string;
+  url?: string;
+};
+
+async function wikiSearch(
+  ctx: ToolExecutionContext,
+  lang: string,
+  query: string,
+  limit: number,
+) {
+  const res = await ctx.http.request<{
+    query?: { search: { title: string; snippet: string }[] };
+    error?: { info?: string };
+  }>(`https://${lang}.wikipedia.org/w/api.php`, {
+    query: {
+      action: 'query',
+      list: 'search',
+      srsearch: query,
+      srlimit: limit,
+      format: 'json',
+    },
+  });
+  // The API reports some failures (rate limits, bad input) inside a 200 body.
+  if (res.error) {
+    throw new ToolArgumentError(
+      `Wikipedia could not search right now: ${res.error.info ?? 'unknown error'}.`,
+    );
+  }
+  return (res.query?.search ?? []).map((s) => ({
+    title: s.title,
+    snippet: stripHtml(s.snippet),
+    url: `https://${lang}.wikipedia.org/wiki/${enc(s.title.replace(/ /g, '_'))}`,
+  }));
+}
+
+async function wikiSummary(
+  ctx: ToolExecutionContext,
+  lang: string,
+  title: string,
+): Promise<WikiSummary> {
+  const res = await ctx.http.request<{
+    title: string;
+    description?: string;
+    extract: string;
+    content_urls?: { desktop?: { page: string } };
+  }>(
+    `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${enc(title.replace(/ /g, '_'))}`,
+  );
+  return {
+    title: res.title,
+    description: res.description,
+    summary: res.extract,
+    url: res.content_urls?.desktop?.page,
+  };
 }
 
 export const wikipediaConnector = defineConnector({
@@ -544,37 +604,54 @@ export const wikipediaConnector = defineConnector({
   tools: [
     {
       name: 'search',
-      description: 'Search article titles.',
+      description:
+        'Look something up on Wikipedia. Returns the best matching article with its summary, plus other matches. Pass the topic as the user wrote it; the language is picked from the text.',
       access: 'read',
       parameters: params(
         {
-          query: { type: 'string' },
+          query: { type: 'string', description: 'Topic to look up.' },
           language: {
             type: 'string',
-            description: 'Wiki language code, default en.',
+            description:
+              'Wiki language code such as ko or en. Leave out to match the query text.',
           },
           limit: LIMIT_PARAM,
         },
         ['query'],
       ),
       async execute(args, ctx) {
-        const lang = wikiLang(optionalString(args, 'language'));
-        const res = await ctx.http.request<{
-          query: { search: { title: string; snippet: string }[] };
-        }>(`https://${lang}.wikipedia.org/w/api.php`, {
-          query: {
-            action: 'query',
-            list: 'search',
-            srsearch: requireString(args, 'query'),
-            srlimit: limitArg(args),
-            format: 'json',
-          },
-        });
-        return res.query.search.map((s) => ({
-          title: s.title,
-          snippet: stripHtml(s.snippet),
-          url: `https://${lang}.wikipedia.org/wiki/${enc(s.title.replace(/ /g, '_'))}`,
-        }));
+        const query = requireString(args, 'query');
+        const limit = limitArg(args);
+        let lang = wikiLang(optionalString(args, 'language'), query);
+        let results = await wikiSearch(ctx, lang, query, limit);
+        // A topic in one language often has no hits on another wiki.
+        const fallback = scriptLanguage(query);
+        if (results.length === 0 && fallback !== lang) {
+          lang = fallback;
+          results = await wikiSearch(ctx, lang, query, limit);
+        }
+        if (results.length === 0 && lang !== 'en') {
+          lang = 'en';
+          results = await wikiSearch(ctx, lang, query, limit);
+        }
+        if (results.length === 0) {
+          return {
+            language: lang,
+            results: [],
+            note: 'No article matched. Try other words or the English name before telling the user nothing was found.',
+          };
+        }
+        let top: WikiSummary | undefined;
+        try {
+          top = await wikiSummary(ctx, lang, results[0].title);
+        } catch {
+          top = undefined;
+        }
+        return {
+          language: lang,
+          top: top ?? results[0],
+          others: results.slice(1),
+        };
       },
     },
     {
@@ -586,22 +663,9 @@ export const wikipediaConnector = defineConnector({
         ['title'],
       ),
       async execute(args, ctx) {
-        const lang = wikiLang(optionalString(args, 'language'));
-        const title = requireString(args, 'title').replace(/ /g, '_');
-        const res = await ctx.http.request<{
-          title: string;
-          description?: string;
-          extract: string;
-          content_urls?: { desktop?: { page: string } };
-        }>(
-          `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${enc(title)}`,
-        );
-        return {
-          title: res.title,
-          description: res.description,
-          summary: res.extract,
-          url: res.content_urls?.desktop?.page,
-        };
+        const title = requireString(args, 'title');
+        const lang = wikiLang(optionalString(args, 'language'), title);
+        return wikiSummary(ctx, lang, title);
       },
     },
   ],

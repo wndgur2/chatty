@@ -63,6 +63,13 @@ export class MessagesGateway {
     });
   }
 
+  /** The streamed AI message was dropped and will not be saved. */
+  discardToRoom(chatroomId: number) {
+    this.server
+      .to(`chatroom_${chatroomId}`)
+      .emit('ai_message_discarded', { chatroomId });
+  }
+
   /** A connector tool started or finished while the AI is replying. */
   emitToolCall(chatroomId: number, call: ToolCallView) {
     this.server.to(`chatroom_${chatroomId}`).emit('ai_tool_call', {

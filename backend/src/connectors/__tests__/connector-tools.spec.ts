@@ -150,6 +150,46 @@ const CASES: Case[] = [
     auth: header('X-Api-Key', 'n'),
   },
   {
+    // Korean text searches the Korean wiki and returns the top summary.
+    connector: 'wikipedia',
+    tool: 'search',
+    args: { query: '코모도 왕 도마뱀' },
+    responses: [
+      {
+        query: {
+          search: [{ title: '코모도왕도마뱀', snippet: '<b>왕도마뱀</b>' }],
+        },
+      },
+      { title: '코모도왕도마뱀', extract: '가장 큰 도마뱀이다.' },
+    ],
+    url: 'https://ko.wikipedia.org/w/api.php',
+    auth: none,
+    expectResult: (r) =>
+      expect(r).toMatchObject({
+        language: 'ko',
+        top: { title: '코모도왕도마뱀', summary: '가장 큰 도마뱀이다.' },
+        others: [],
+      }),
+  },
+  {
+    // Nothing on the asked wiki: falls back to the English one.
+    connector: 'wikipedia',
+    tool: 'search',
+    args: { query: 'Komodo dragon', language: 'ko' },
+    responses: [
+      { query: { search: [] } },
+      { query: { search: [{ title: 'Komodo dragon', snippet: 'lizard' }] } },
+      { title: 'Komodo dragon', extract: 'Largest lizard.' },
+    ],
+    url: 'https://ko.wikipedia.org/w/api.php',
+    auth: none,
+    expectResult: (r) =>
+      expect(r).toMatchObject({
+        language: 'en',
+        top: { title: 'Komodo dragon', summary: 'Largest lizard.' },
+      }),
+  },
+  {
     connector: 'wikipedia',
     tool: 'get_summary',
     args: { title: 'Seoul', language: 'ko' },

@@ -28,6 +28,10 @@ export class MessageStreamService {
     );
   }
 
+  discard(chatroomId: number) {
+    this.gateway.discardToRoom(chatroomId);
+  }
+
   toolCall(chatroomId: number, call: ToolCallView) {
     this.gateway.emitToolCall(chatroomId, call);
   }

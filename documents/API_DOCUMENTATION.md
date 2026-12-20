@@ -443,6 +443,15 @@ Triggers a test push for the **owner** of the given chatroom (member or guest), 
 
 `messageId` is emitted as a **number** from the gateway (see `messages.gateway.ts`). `toolCalls` lists the connector tools the reply used (same shape as below, status `done` or `failed`).
 
+#### `ai_message_discarded`
+
+Sent instead of `ai_message_complete` when the server drops a streamed AI message without saving it (a follow-up that repeats the previous AI message word for word). Clear any streamed text.
+
+- **Payload:**
+  ```json
+  { "chatroomId": 2 }
+  ```
+
 #### `ai_tool_call`
 
 Sent when a connector tool starts (`running`) and when it finishes (`done` / `failed`) during a reply. `id` is stable within the reply.

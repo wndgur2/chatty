@@ -71,6 +71,13 @@ export const useWebSocketStream = (chatroomId: number) => {
     },
   )
 
+  const handleMessageDiscarded = useEffectEvent((payload: { chatroomId: number }) => {
+    if (payload.chatroomId !== chatroomId) return
+    setStreamingContent('')
+    setLiveToolCalls([])
+    setIsTyping(false)
+  })
+
   useEffect(() => {
     if (!chatroomId || socketRef.current?.connected) return
 
@@ -96,6 +103,7 @@ export const useWebSocketStream = (chatroomId: number) => {
     socket.on('ai_typing_state', handleTypingState)
     socket.on('ai_message_chunk', handleMessageChunk)
     socket.on('ai_message_complete', handleMessageComplete)
+    socket.on('ai_message_discarded', handleMessageDiscarded)
     socket.on('ai_tool_call', handleToolCall)
 
     socket.on('disconnect', () => {
@@ -108,6 +116,7 @@ export const useWebSocketStream = (chatroomId: number) => {
       socketRef.current.off('ai_typing_state', handleTypingState)
       socketRef.current.off('ai_message_chunk', handleMessageChunk)
       socketRef.current.off('ai_message_complete', handleMessageComplete)
+      socketRef.current.off('ai_message_discarded', handleMessageDiscarded)
       socketRef.current.off('ai_tool_call', handleToolCall)
       socketRef.current.emit('leaveRoom', { chatroomId })
       socketRef.current.disconnect()

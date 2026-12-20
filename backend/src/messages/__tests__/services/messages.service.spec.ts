@@ -26,6 +26,7 @@ const mockMessageStreamService = {
   setTyping: jest.fn(),
   streamChunk: jest.fn(),
   streamComplete: jest.fn(),
+  discard: jest.fn(),
 };
 const mockChatGenerationService = { generate: jest.fn() };
 const mockMessagesRepository = {
@@ -361,6 +362,40 @@ describe('MessagesService', () => {
         messagePreview: 'AI reply text',
       }),
     );
+  });
+
+  it('drops a proactive message that repeats the last AI message', async () => {
+    mockChatroomStateRepository.findById.mockResolvedValue({
+      id: 1n,
+      userId: 2n,
+      name: 'Room',
+      basePrompt: '',
+    });
+    mockMessagesRepository.findRecent.mockResolvedValue([
+      {
+        id: 1n,
+        chatroomId: 1n,
+        sender: 'user',
+        content: 'hi',
+        createdAt: new Date(),
+      },
+      {
+        id: 2n,
+        chatroomId: 1n,
+        sender: 'ai',
+        content: 'Sorry, not found.',
+        createdAt: new Date(),
+      },
+    ]);
+    mockChatGenerationService.generate.mockResolvedValue(' Sorry, not found. ');
+    mockChatroomStateRepository.resetDelay.mockResolvedValue(undefined);
+
+    await service.processBackgroundMessage(1, true);
+
+    expect(mockMessagesRepository.createMessage).not.toHaveBeenCalled();
+    expect(mockMessageStreamService.discard).toHaveBeenCalledWith(1);
+    expect(mockFcmPushService.notifyProactiveAiMessage).not.toHaveBeenCalled();
+    expect(mockChatroomStateRepository.resetDelay).toHaveBeenCalledWith(1n);
   });
 
   it('should prepend normal base system prompt for non-proactive background messages', async () => {

@@ -167,4 +167,29 @@ describe('useWebSocketStream', () => {
       { id: 5, toolCalls: [{ ...call, status: 'done' }] },
     )
   })
+
+  it('clears a streamed reply the server dropped without saving it', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    const chatroomId = 4
+    queryClient.setQueryData<Message[]>(getMessagesQueryKey(chatroomId), [])
+    const { result } = renderHook(() => useWebSocketStream(chatroomId), {
+      wrapper: createWrapper(queryClient),
+    })
+    await waitFor(() => {
+      expect(mockSocket.handlers.ai_message_discarded).toBeTypeOf('function')
+    })
+
+    act(() => {
+      mockSocket.handlers.ai_message_chunk({ chatroomId, chunk: 'Sorry, not found.' })
+    })
+    expect(result.current.streamingContent).toBe('Sorry, not found.')
+
+    act(() => {
+      mockSocket.handlers.ai_message_discarded({ chatroomId })
+    })
+    expect(result.current.streamingContent).toBe('')
+    expect(queryClient.getQueryData<Message[]>(getMessagesQueryKey(chatroomId))).toEqual([])
+  })
 })

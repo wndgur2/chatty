@@ -167,6 +167,13 @@ export class ConnectorToolRunnerService {
           calls.push({ ...call, ok: true });
           notify('done');
           this.logger.debug(`Tool ${name} ok in ${Date.now() - started}ms`);
+          // An empty list reads as "nothing exists" to small models; say how to retry.
+          if (Array.isArray(result) && result.length === 0) {
+            return JSON.stringify({
+              results: [],
+              note: 'Nothing matched. Try other words, a different spelling or language before telling the user nothing was found.',
+            });
+          }
           return clip(JSON.stringify(result ?? { ok: true }));
         } catch (err) {
           calls.push({ ...call, ok: false });
