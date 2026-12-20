@@ -400,7 +400,7 @@ describe('MessagesService', () => {
       .calls[0] as [unknown, string, unknown, Record<string, unknown>];
     expect(opts).toMatchObject({ model: 'qwen2.5:3b', creativity: 0.2 });
     expect(systemPrompt).toContain('Keep replies short');
-    expect(mockModelCatalog.resolve).toHaveBeenCalledWith('qwen2.5:3b');
+    expect(mockModelCatalog.resolve).toHaveBeenCalledWith('qwen2.5:3b', 2n);
   });
 
   it('sends a scheduled message as the user and notifies on the reply', async () => {

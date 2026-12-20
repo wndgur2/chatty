@@ -17,6 +17,7 @@ model User {
   chatrooms            Chatroom[]
   mergedGuestSessions  GuestSession[]        @relation("GuestSessionMerge")
   connectorConnections ConnectorConnection[]
+  paidModelUsage       PaidModelUsage[]
 
   @@map("users")
 }
@@ -60,7 +61,7 @@ model Chatroom {
   profileImageUrl     String?   @map("profile_image_url") @db.VarChar(255)
   currentDelaySeconds Int       @default(60) @map("current_delay_seconds")
   nextEvaluationTime  DateTime? @map("next_evaluation_time")
-  /// Ollama model for this buddy; null uses the server default.
+  /// Ollama model, or a paid one like anthropic/claude-sonnet-5.5; null uses the server default.
   chatModel           String?   @map("chat_model") @db.VarChar(255)
   /// Sampling temperature; null uses the server default.
   creativity          Float?
@@ -199,4 +200,16 @@ model ScheduledMessage {
   @@index([sendAt])
   @@index([chatroomId])
   @@map("scheduled_messages")
+}
+
+/// Replies a user got from paid models per UTC day, for the daily limit.
+model PaidModelUsage {
+  userId   BigInt   @map("user_id")
+  day      DateTime @db.Date
+  requests Int      @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, day])
+  @@map("paid_model_usage")
 }

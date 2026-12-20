@@ -478,9 +478,20 @@ Send `""` to reset a field to the default. A model that is not installed is reje
 
 ### `GET /api/models`
 
+Free models (`tier: "free"`, on the server's Ollama) come first, then paid ones (`tier: "paid"`) from OpenAI, Anthropic and Google for which the server has a key. Paid ids are OpenRouter ids such as `anthropic/claude-sonnet-5.5`.
+
 ```json
-{ "defaultModel": "qwen2.5:1.5b", "models": [{ "id": "qwen2.5:1.5b", "label": "Qwen2.5 1.5B", "sizeBytes": 986061892, "supportsTools": true }] }
+{
+  "defaultModel": "qwen2.5:1.5b",
+  "paidDailyLimit": 100,
+  "models": [
+    { "id": "qwen2.5:1.5b", "label": "Qwen2.5 1.5B", "tier": "free", "sizeBytes": 986061892, "supportsTools": true },
+    { "id": "anthropic/claude-sonnet-5.5", "label": "Claude Sonnet 5.5", "tier": "paid", "provider": "anthropic", "supportsTools": true, "pricePerMillion": { "input": 2, "output": 10 } }
+  ]
+}
 ```
+
+Only signed-in users can set a paid model (guests get 400 "Sign in to use paid models."). Each paid reply counts toward `paidDailyLimit` per user per UTC day; past it the buddy answers with the free model.
 
 ## Scheduled messages
 

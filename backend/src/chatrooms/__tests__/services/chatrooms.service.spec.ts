@@ -21,8 +21,11 @@ const userScope = { kind: 'user' as const, userId: 1n };
 
 const mockModelCatalog = {
   isInstalled: jest.fn((model: string) =>
-    Promise.resolve(model === 'qwen2.5:3b'),
+    Promise.resolve(
+      ['qwen2.5:3b', 'anthropic/claude-sonnet-5.5'].includes(model),
+    ),
   ),
+  isPaid: jest.fn((model: string) => model.includes('/')),
 };
 
 describe('ChatroomsService', () => {
@@ -125,7 +128,24 @@ describe('ChatroomsService', () => {
           { chatModel: 'llama-405b' },
           'http://x',
         ),
-      ).rejects.toThrow('not installed');
+      ).rejects.toThrow('not available');
+      expect(mockChatroomsRepository.update).not.toHaveBeenCalled();
+    });
+
+    it('lets only signed-in users pick a paid model', async () => {
+      mockChatroomsRepository.findByIdAndOwner.mockResolvedValue({
+        id: 1n,
+        userId: null,
+        guestSessionId: 'g',
+      });
+      await expect(
+        service.update(
+          { kind: 'guest', guestSessionId: 'g' },
+          1,
+          { chatModel: 'anthropic/claude-sonnet-5.5' },
+          'http://x',
+        ),
+      ).rejects.toThrow('Sign in');
       expect(mockChatroomsRepository.update).not.toHaveBeenCalled();
     });
 

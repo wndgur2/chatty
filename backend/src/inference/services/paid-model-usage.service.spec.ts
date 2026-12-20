@@ -1,0 +1,55 @@
+import { ConfigService } from '@nestjs/config';
+import { PaidModelUsageService } from './paid-model-usage.service';
+
+const config = (limit?: string) =>
+  ({ get: (_k: string, d: unknown) => limit ?? d }) as unknown as ConfigService;
+
+describe('PaidModelUsageService', () => {
+  const now = new Date('2026-12-21T23:30:00+09:00'); // 14:30 UTC
+  const day = new Date('2026-12-21T00:00:00Z');
+
+  const setup = (limit?: string) => {
+    const prisma = {
+      paidModelUsage: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        create: jest.fn().mockResolvedValue({}),
+      },
+    };
+    return {
+      prisma,
+      service: new PaidModelUsageService(prisma as never, config(limit)),
+    };
+  };
+
+  it('counts the first reply of the day', async () => {
+    const { service, prisma } = setup();
+    expect(await service.tryConsume(7n, now)).toBe(true);
+    expect(prisma.paidModelUsage.updateMany).toHaveBeenCalledWith({
+      where: { userId: 7n, day, requests: { lt: 100 } },
+      data: { requests: { increment: 1 } },
+    });
+    expect(prisma.paidModelUsage.create).toHaveBeenCalledWith({
+      data: { userId: 7n, day, requests: 1 },
+    });
+  });
+
+  it('adds to an existing day under the limit', async () => {
+    const { service, prisma } = setup('5');
+    prisma.paidModelUsage.updateMany.mockResolvedValue({ count: 1 });
+    expect(await service.tryConsume(7n, now)).toBe(true);
+    expect(prisma.paidModelUsage.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses once the limit is reached', async () => {
+    const { service, prisma } = setup('5');
+    prisma.paidModelUsage.create.mockRejectedValue(new Error('duplicate'));
+    expect(await service.tryConsume(7n, now)).toBe(false);
+    expect(prisma.paidModelUsage.updateMany).toHaveBeenCalledTimes(2);
+  });
+
+  it('turns paid models off with a limit of 0', async () => {
+    const { service, prisma } = setup('0');
+    expect(await service.tryConsume(7n, now)).toBe(false);
+    expect(prisma.paidModelUsage.updateMany).not.toHaveBeenCalled();
+  });
+});

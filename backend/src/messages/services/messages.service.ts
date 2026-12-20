@@ -204,7 +204,10 @@ export class MessagesService {
       const toolsBlock = toolkit
         ? buildConnectorToolsPrompt(toolkit.connectorNames)
         : '';
-      const model = await this.modelCatalog.resolve(room.chatModel);
+      const model = await this.modelCatalog.resolve(
+        room.chatModel,
+        room.userId,
+      );
       const buddyOptions = {
         ...(model ? { model } : {}),
         ...(room.creativity !== null && room.creativity !== undefined

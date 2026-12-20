@@ -28,11 +28,19 @@ export interface ChatModel {
   sizeBytes?: number
   /** Whether the model can use connected apps; undefined when unknown. */
   supportsTools?: boolean
+  /** free runs on the Chatty server; paid is billed per token. */
+  tier?: 'free' | 'paid'
+  /** openai, anthropic or google for paid models. */
+  provider?: string
+  /** US dollars per million tokens. */
+  pricePerMillion?: { input: number; output: number }
 }
 
 export interface ChatModelList {
   defaultModel: string
   models: ChatModel[]
+  /** Paid replies a signed-in user gets per day. */
+  paidDailyLimit?: number
 }
 
 export type ScheduleRepeat = 'none' | 'daily' | 'weekdays' | 'weekly'

@@ -8,14 +8,56 @@ describe('ModelCatalogService', () => {
         .mockResolvedValue([{ id: 'qwen2.5:1.5b', label: 'Qwen2.5 1.5B' }]),
       defaultChatModel: () => 'qwen2.5:1.5b',
     };
-    return { port, service: new ModelCatalogService(port) };
+    const cloud = {
+      listChatModels: jest.fn().mockResolvedValue([
+        {
+          id: 'anthropic/claude-sonnet-5.5',
+          label: 'Claude Sonnet 5.5',
+          tier: 'paid',
+          provider: 'anthropic',
+        },
+      ]),
+    };
+    const usage = {
+      dailyLimit: 100,
+      tryConsume: jest.fn().mockResolvedValue(true),
+    };
+    return {
+      port,
+      cloud,
+      usage,
+      service: new ModelCatalogService(port, cloud as never, usage as never),
+    };
   };
 
-  it('uses a buddy model only while it is installed', async () => {
+  it('uses a buddy model only while it is available', async () => {
     const { service } = setup();
     expect(await service.resolve('qwen2.5:1.5b')).toBe('qwen2.5:1.5b');
     expect(await service.resolve('removed:7b')).toBeUndefined();
     expect(await service.resolve(null)).toBeUndefined();
+  });
+
+  it('lists free models first, then paid ones', async () => {
+    const { service } = setup();
+    const list = await service.list();
+    expect(list.models.map((m) => [m.id, m.tier])).toEqual([
+      ['qwen2.5:1.5b', 'free'],
+      ['anthropic/claude-sonnet-5.5', 'paid'],
+    ]);
+    expect(list.paidDailyLimit).toBe(100);
+  });
+
+  it('uses a paid model only for a signed-in owner under the daily limit', async () => {
+    const { service, usage } = setup();
+    const paid = 'anthropic/claude-sonnet-5.5';
+    expect(await service.resolve(paid, null)).toBeUndefined();
+    expect(usage.tryConsume).not.toHaveBeenCalled();
+
+    expect(await service.resolve(paid, 7n)).toBe(paid);
+    expect(usage.tryConsume).toHaveBeenCalledWith(7n);
+
+    usage.tryConsume.mockResolvedValue(false);
+    expect(await service.resolve(paid, 7n)).toBeUndefined();
   });
 
   it('caches the list and survives a provider error', async () => {
@@ -26,9 +68,11 @@ describe('ModelCatalogService', () => {
 
     const fresh = setup();
     fresh.port.listChatModels.mockRejectedValue(new Error('down'));
+    fresh.cloud.listChatModels.mockResolvedValue([]);
     expect(await fresh.service.list()).toEqual({
       defaultModel: 'qwen2.5:1.5b',
       models: [],
+      paidDailyLimit: 100,
     });
   });
 });

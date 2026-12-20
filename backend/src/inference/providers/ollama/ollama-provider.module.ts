@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { CHAT_COMPLETION_PORT } from '../../ports/chat-completion.port';
 import { EMBEDDING_PORT } from '../../ports/embedding.port';
 import { MEMORY_EXTRACTION_PORT } from '../../ports/memory-extraction.port';
 import { PROACTIVE_MESSAGE_EVALUATION_PORT } from '../../ports/proactive-message-evaluation.port';
@@ -26,10 +25,6 @@ import { MODEL_CATALOG_PORT } from '../../ports/model-catalog.port';
     OllamaModelCatalogAdapter,
     { provide: MODEL_CATALOG_PORT, useExisting: OllamaModelCatalogAdapter },
     {
-      provide: CHAT_COMPLETION_PORT,
-      useExisting: OllamaChatCompletionAdapter,
-    },
-    {
       provide: EMBEDDING_PORT,
       useExisting: OllamaEmbeddingAdapter,
     },
@@ -47,7 +42,7 @@ import { MODEL_CATALOG_PORT } from '../../ports/model-catalog.port';
     },
   ],
   exports: [
-    CHAT_COMPLETION_PORT,
+    OllamaChatCompletionAdapter,
     EMBEDDING_PORT,
     STRUCTURED_OUTPUT_PORT,
     PROACTIVE_MESSAGE_EVALUATION_PORT,

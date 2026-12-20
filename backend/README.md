@@ -94,6 +94,20 @@ Shared branching, commits, and PR conventions: [`.cursor/skills/git/SKILL.md`](.
    npm run start:prod   # production (compiled dist)
    ```
 
+## Paid chat models
+
+Buddies run on the free Ollama model by default. Signed-in users can also pick paid models from OpenAI, Anthropic and Google; the operator pays per token.
+
+1. Get a pay-as-you-go key, either one OpenRouter key (covers all three companies) or each company's own key:
+   - OpenRouter: https://openrouter.ai/settings/keys (add credits, set a monthly limit on the key)
+   - OpenAI: https://platform.openai.com/api-keys
+   - Anthropic: https://console.anthropic.com/settings/keys
+   - Google: https://aistudio.google.com/apikey (Gemini API key on a billed project)
+2. Put it in `deploy/.env` as `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`, then redeploy. Only companies with a key show up in the model list.
+3. Optional: `PAID_CHAT_MODELS` (comma-separated OpenRouter ids) changes which models are offered; `PAID_MODEL_DAILY_LIMIT` (default 100) caps paid replies per user per UTC day. Past the cap, or for guests, the buddy answers with the free model.
+
+Model names, prices and tool support come from OpenRouter's public model list. A company's own key is used before OpenRouter; Anthropic and Google are called through their OpenAI-compatible endpoints.
+
 ## WebSocket streaming
 
 Implementation: `src/messages/gateways/messages.gateway.ts`. Event names and payload shapes (including cumulative `ai_message_chunk` semantics and JWT behavior at the gateway) are documented in [`../documents/API_DOCUMENTATION.md`](../documents/API_DOCUMENTATION.md).

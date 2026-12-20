@@ -11,8 +11,29 @@ const models = vi.hoisted(() => ({
     models: [
       { id: 'qwen2.5:1.5b', label: 'Qwen2.5 1.5B', sizeBytes: 986_000_000, supportsTools: true },
       { id: 'gemma3:4b', label: 'Gemma3 4B', sizeBytes: 3_300_000_000, supportsTools: false },
+      {
+        id: 'anthropic/claude-sonnet-5.5',
+        label: 'Claude Sonnet 5.5',
+        tier: 'paid',
+        provider: 'anthropic',
+        supportsTools: true,
+        pricePerMillion: { input: 2, output: 10 },
+      },
+      {
+        id: 'openai/gpt-6-luna',
+        label: 'GPT-6 Luna',
+        tier: 'paid',
+        provider: 'openai',
+        pricePerMillion: { input: 0.1, output: 0.5 },
+      },
     ],
+    paidDailyLimit: 100,
   },
+}))
+
+const auth = vi.hoisted(() => ({ user: { id: 1 } as unknown }))
+vi.mock('../../../shared/stores/authStore', () => ({
+  useAuthStore: (select: (s: { user: unknown }) => unknown) => select({ user: auth.user }),
 }))
 
 vi.mock('../hooks/useChatModels', () => ({
@@ -40,14 +61,46 @@ function Harness({
 }
 
 describe('BuddyModelSettingsFields', () => {
-  it('lists installed models under the server default', () => {
+  it('lists free models, then paid ones by company with prices', () => {
+    auth.user = { id: 1 }
     render(<Harness initial={DEFAULT_MODEL_SETTINGS} onChange={vi.fn()} />)
     const select = screen.getByLabelText('Brain') as HTMLSelectElement
+    expect([...select.querySelectorAll('optgroup')].map((g) => g.label)).toEqual([
+      'Free',
+      'Paid · Anthropic',
+      'Paid · OpenAI',
+    ])
     expect([...select.options].map((o) => o.text)).toEqual([
       'Server default (Qwen2.5 1.5B)',
       'Qwen2.5 1.5B · 940 MB',
       'Gemma3 4B · 3.1 GB',
+      'Claude Sonnet 5.5 · $2 / $10 per 1M tokens',
+      'GPT-6 Luna · $0.1 / $0.5 per 1M tokens',
     ])
+    expect([...select.options].some((o) => o.disabled)).toBe(false)
+  })
+
+  it('explains the daily limit when a paid model is picked', () => {
+    auth.user = { id: 1 }
+    const onChange = vi.fn()
+    render(<Harness initial={DEFAULT_MODEL_SETTINGS} onChange={onChange} />)
+    fireEvent.change(screen.getByLabelText('Brain'), {
+      target: { value: 'anthropic/claude-sonnet-5.5' },
+    })
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ chatModel: 'anthropic/claude-sonnet-5.5' }),
+    )
+    expect(screen.getByText(/100 paid replies a day/)).toBeTruthy()
+  })
+
+  it('asks guests to sign in for paid models', () => {
+    auth.user = null
+    render(<Harness initial={DEFAULT_MODEL_SETTINGS} onChange={vi.fn()} />)
+    const select = screen.getByLabelText('Brain') as HTMLSelectElement
+    const paid = [...select.options].filter((o) => o.value.includes('/'))
+    expect(paid.every((o) => o.disabled)).toBe(true)
+    expect(screen.getByText(/Sign in to use paid models/)).toBeTruthy()
+    auth.user = { id: 1 }
   })
 
   it('changes model, creativity and reply length', () => {
@@ -71,8 +124,8 @@ describe('BuddyModelSettingsFields', () => {
     render(
       <Harness initial={{ ...DEFAULT_MODEL_SETTINGS, chatModel: 'old:7b' }} onChange={vi.fn()} />,
     )
-    expect(screen.getByRole('option', { name: 'old:7b (not installed)' })).toBeTruthy()
-    expect(screen.getByText(/removed from the server/)).toBeTruthy()
+    expect(screen.getByRole('option', { name: 'old:7b (not available)' })).toBeTruthy()
+    expect(screen.getByText(/no longer available/)).toBeTruthy()
   })
 
   it('maps creativity values and compares settings', () => {

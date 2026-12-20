@@ -32,6 +32,14 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN}
       OLLAMA_HOST: ${OLLAMA_HOST}
       CONNECTOR_SECRET_KEY: ${CONNECTOR_SECRET_KEY:-}
+      # Paid chat models (see backend/README.md). One OpenRouter key covers
+      # OpenAI, Anthropic and Google; a company's own key takes precedence.
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      PAID_CHAT_MODELS: ${PAID_CHAT_MODELS:-}
+      PAID_MODEL_DAILY_LIMIT: ${PAID_MODEL_DAILY_LIMIT:-100}
       # Connector sign-in apps and shared data API keys (see backend/README.md).
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
