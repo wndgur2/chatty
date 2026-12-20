@@ -1,7 +1,7 @@
 import { memo } from 'react'
 import ChatBubble from './ChatBubble'
 import InferIndicator from './InferIndicator'
-import type { Chatroom, Message } from '../../../types/api'
+import type { Chatroom, Message, ToolCall } from '../../../types/api'
 
 interface MessageListProps {
   chatroom: Chatroom
@@ -9,6 +9,8 @@ interface MessageListProps {
   isMessagesLoading: boolean
   isLoadingIndicatorVisible: boolean
   streamingContent: string
+  /** Tools the AI is using for the reply in progress. */
+  liveToolCalls?: ToolCall[]
 }
 
 function MessageListComponent({
@@ -17,8 +19,10 @@ function MessageListComponent({
   isMessagesLoading,
   isLoadingIndicatorVisible,
   streamingContent,
+  liveToolCalls = [],
 }: MessageListProps) {
-  const shouldShowInferIndicator = isLoadingIndicatorVisible || !!streamingContent
+  const shouldShowInferIndicator =
+    isLoadingIndicatorVisible || !!streamingContent || liveToolCalls.length > 0
 
   return (
     <div className="flex flex-col gap-6 max-w-4xl mx-auto">
@@ -35,7 +39,7 @@ function MessageListComponent({
       )}
 
       {shouldShowInferIndicator && (
-        <InferIndicator chatroom={chatroom} content={streamingContent} />
+        <InferIndicator chatroom={chatroom} content={streamingContent} toolCalls={liveToolCalls} />
       )}
     </div>
   )

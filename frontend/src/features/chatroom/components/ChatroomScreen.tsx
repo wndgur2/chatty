@@ -20,7 +20,7 @@ export interface ChatroomScreenProps {
 export default function ChatroomScreen({ chatroomId }: ChatroomScreenProps) {
   const { data: chatroom, isLoading: isChatroomLoading } = useChatroom(chatroomId)
   const { data: messages = [], isLoading: isMessagesLoading } = useMessages(chatroomId)
-  const { isTyping, streamingContent } = useWebSocketStream(chatroomId)
+  const { isTyping, streamingContent, liveToolCalls } = useWebSocketStream(chatroomId)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const [isConnectorsOpen, setIsConnectorsOpen] = useState(false)
 
@@ -133,6 +133,7 @@ export default function ChatroomScreen({ chatroomId }: ChatroomScreenProps) {
           isMessagesLoading={isMessagesLoading}
           isLoadingIndicatorVisible={isLoadingIndicatorVisible}
           streamingContent={streamingContent}
+          liveToolCalls={liveToolCalls}
         />
         <div className="max-w-4xl mx-auto">
           <div ref={messagesEndRef} className="h-4" />

@@ -50,9 +50,11 @@ describe('useChatroomActions', () => {
   })
 
   it('navigates to branched room on mutation success', () => {
-    branchMutateSpy.mockImplementation((_chatroomId: number, options: { onSuccess: (room: { id: number }) => void }) => {
-      options.onSuccess({ id: 99 })
-    })
+    branchMutateSpy.mockImplementation(
+      (_chatroomId: number, options: { onSuccess: (room: { id: number }) => void }) => {
+        options.onSuccess({ id: 99 })
+      },
+    )
 
     const { result } = renderHook(() => useChatroomActions(10))
     act(() => {

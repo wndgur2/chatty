@@ -2,9 +2,10 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { io, Socket } from 'socket.io-client'
 import { getMessagesQueryKey } from '../queryKeys'
-import type { Message } from '../../../types/api'
+import type { Message, ToolCall } from '../../../types/api'
 
-const useDevProxy = import.meta.env.DEV && (import.meta.env.VITE_DEV_PROXY_TARGET?.trim()?.length ?? 0) > 0
+const useDevProxy =
+  import.meta.env.DEV && (import.meta.env.VITE_DEV_PROXY_TARGET?.trim()?.length ?? 0) > 0
 const WS_URL = useDevProxy ? undefined : import.meta.env.VITE_API_URL?.trim()
 
 export const STREAMING_MESSAGE_ID = Number.MAX_SAFE_INTEGER
@@ -15,6 +16,18 @@ export const useWebSocketStream = (chatroomId: number) => {
   const socketRef = useRef<Socket | null>(null)
   const [isTyping, setIsTyping] = useState(false)
   const [streamingContent, setStreamingContent] = useState('')
+  const [liveToolCalls, setLiveToolCalls] = useState<ToolCall[]>([])
+
+  const handleToolCall = useEffectEvent((payload: { chatroomId: number; call: ToolCall }) => {
+    if (payload.chatroomId !== chatroomId || !payload.call?.id) return
+    setLiveToolCalls((calls) => {
+      const i = calls.findIndex((c) => c.id === payload.call.id)
+      if (i === -1) return [...calls, payload.call]
+      const next = calls.slice()
+      next[i] = payload.call
+      return next
+    })
+  })
 
   const handleTypingState = useEffectEvent((payload: { chatroomId: number; isTyping: boolean }) => {
     if (payload.chatroomId !== chatroomId) return
@@ -28,7 +41,12 @@ export const useWebSocketStream = (chatroomId: number) => {
   })
 
   const handleMessageComplete = useEffectEvent(
-    (payload: { chatroomId: number; content: string; messageId: number }) => {
+    (payload: {
+      chatroomId: number
+      content: string
+      messageId: number
+      toolCalls?: ToolCall[]
+    }) => {
       if (payload.chatroomId !== chatroomId) return
 
       queryClient.setQueryData<Message[]>(getMessagesQueryKey(chatroomId), (oldMessages) => {
@@ -41,12 +59,14 @@ export const useWebSocketStream = (chatroomId: number) => {
           sender: 'ai',
           content: payload.content || streamingContent,
           createdAt: new Date().toISOString(),
+          ...(payload.toolCalls?.length ? { toolCalls: payload.toolCalls } : {}),
         }
 
         return [...filteredMessages, finalMessage]
       })
 
       setStreamingContent('')
+      setLiveToolCalls([])
       setIsTyping(false)
     },
   )
@@ -68,6 +88,7 @@ export const useWebSocketStream = (chatroomId: number) => {
 
     socket.on('connect', () => {
       setStreamingContent('')
+      setLiveToolCalls([])
       console.log(`Socket.io connected for chatroom ${chatroomId}`)
       socket.emit('joinRoom', { chatroomId })
     })
@@ -75,6 +96,7 @@ export const useWebSocketStream = (chatroomId: number) => {
     socket.on('ai_typing_state', handleTypingState)
     socket.on('ai_message_chunk', handleMessageChunk)
     socket.on('ai_message_complete', handleMessageComplete)
+    socket.on('ai_tool_call', handleToolCall)
 
     socket.on('disconnect', () => {
       console.log(`Socket.io disconnected for chatroom ${chatroomId}`)
@@ -86,6 +108,7 @@ export const useWebSocketStream = (chatroomId: number) => {
       socketRef.current.off('ai_typing_state', handleTypingState)
       socketRef.current.off('ai_message_chunk', handleMessageChunk)
       socketRef.current.off('ai_message_complete', handleMessageComplete)
+      socketRef.current.off('ai_tool_call', handleToolCall)
       socketRef.current.emit('leaveRoom', { chatroomId })
       socketRef.current.disconnect()
       socketRef.current = null
@@ -96,5 +119,6 @@ export const useWebSocketStream = (chatroomId: number) => {
     getSocket: () => socketRef.current,
     isTyping,
     streamingContent,
+    liveToolCalls,
   }
 }

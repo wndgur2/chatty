@@ -7,6 +7,7 @@ import {
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import { Logger } from '@nestjs/common';
+import type { ToolCallView } from '../../connectors/services/tool-call-view';
 
 @WebSocketGateway({
   cors: {
@@ -48,11 +49,25 @@ export class MessagesGateway {
     });
   }
 
-  streamEndToRoom(chatroomId: number, content: string, messageId: number) {
+  streamEndToRoom(
+    chatroomId: number,
+    content: string,
+    messageId: number,
+    toolCalls: ToolCallView[] = [],
+  ) {
     this.server.to(`chatroom_${chatroomId}`).emit('ai_message_complete', {
       chatroomId,
       content,
       messageId,
+      toolCalls,
+    });
+  }
+
+  /** A connector tool started or finished while the AI is replying. */
+  emitToolCall(chatroomId: number, call: ToolCallView) {
+    this.server.to(`chatroom_${chatroomId}`).emit('ai_tool_call', {
+      chatroomId,
+      call,
     });
   }
 

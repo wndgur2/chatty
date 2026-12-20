@@ -461,9 +461,11 @@ describe('MessagesService', () => {
     expect(systemPrompt).toContain('## Connected services');
     expect(systemPrompt).toContain('Weather');
     expect(opts.tools.definitions).toEqual(toolkit.definitions);
-    expect(toolkit.execute).toHaveBeenCalledWith('weather__get_forecast', {
-      location: 'Seoul',
-    });
+    expect(toolkit.execute).toHaveBeenCalledWith(
+      'weather__get_forecast',
+      { location: 'Seoul' },
+      expect.any(Function),
+    );
     expect(mockMessagesRepository.createMessage).toHaveBeenCalledWith(
       1n,
       'ai',

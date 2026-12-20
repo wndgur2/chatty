@@ -13,6 +13,19 @@ export interface Message {
   sender: 'user' | 'ai'
   content: string
   createdAt: string // ISO 8601 Date string
+  /** Connector tools the AI used for this reply. */
+  toolCalls?: ToolCall[]
+}
+
+/** One connector tool call, live or saved with a reply. */
+export interface ToolCall {
+  id: string
+  connectorId: string
+  connectorName: string
+  /** Short action label, e.g. "Search issues". */
+  title: string
+  access: 'read' | 'write'
+  status: 'running' | 'done' | 'failed'
 }
 
 // Custom request/response structures

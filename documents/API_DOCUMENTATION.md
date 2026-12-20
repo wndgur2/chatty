@@ -438,7 +438,18 @@ Triggers a test push for the **owner** of the given chatroom (member or guest), 
 
 - **Payload:**
   ```json
-  { "chatroomId": 2, "content": "final message", "messageId": 123 }
+  { "chatroomId": 2, "content": "final message", "messageId": 123, "toolCalls": [] }
   ```
 
-`messageId` is emitted as a **number** from the gateway (see `messages.gateway.ts`).
+`messageId` is emitted as a **number** from the gateway (see `messages.gateway.ts`). `toolCalls` lists the connector tools the reply used (same shape as below, status `done` or `failed`).
+
+#### `ai_tool_call`
+
+Sent when a connector tool starts (`running`) and when it finishes (`done` / `failed`) during a reply. `id` is stable within the reply.
+
+- **Payload:**
+  ```json
+  { "chatroomId": 2, "call": { "id": "1", "connectorId": "github", "connectorName": "GitHub", "title": "Search issues", "access": "read", "status": "running" } }
+  ```
+
+`GET /api/chatrooms/:id/messages` also returns `toolCalls` (same shape) on AI messages that used tools.

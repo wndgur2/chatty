@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { MessagesGateway } from '../gateways/messages.gateway';
+import type { ToolCallView } from '../../connectors/services/tool-call-view';
 
 @Injectable()
 export class MessageStreamService {
@@ -13,7 +14,21 @@ export class MessageStreamService {
     this.gateway.streamChunkToRoom(chatroomId, chunk);
   }
 
-  streamComplete(chatroomId: number, content: string, messageId: string) {
-    this.gateway.streamEndToRoom(chatroomId, content, Number(messageId));
+  streamComplete(
+    chatroomId: number,
+    content: string,
+    messageId: string,
+    toolCalls: ToolCallView[] = [],
+  ) {
+    this.gateway.streamEndToRoom(
+      chatroomId,
+      content,
+      Number(messageId),
+      toolCalls,
+    );
+  }
+
+  toolCall(chatroomId: number, call: ToolCallView) {
+    this.gateway.emitToolCall(chatroomId, call);
   }
 }

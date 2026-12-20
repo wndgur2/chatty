@@ -122,4 +122,49 @@ describe('useWebSocketStream', () => {
     })
     expect(result.current.streamingContent).toBe('')
   })
+
+  it('tracks live tool calls and keeps them on the finished reply', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    const chatroomId = 3
+    queryClient.setQueryData<Message[]>(getMessagesQueryKey(chatroomId), [])
+    const { result } = renderHook(() => useWebSocketStream(chatroomId), {
+      wrapper: createWrapper(queryClient),
+    })
+    await waitFor(() => {
+      expect(mockSocket.handlers.ai_tool_call).toBeTypeOf('function')
+    })
+    const call = {
+      id: '1',
+      connectorId: 'github',
+      connectorName: 'GitHub',
+      title: 'Search issues',
+      access: 'read',
+    }
+
+    act(() => {
+      mockSocket.handlers.ai_tool_call({ chatroomId, call: { ...call, status: 'running' } })
+      mockSocket.handlers.ai_tool_call({ chatroomId: 99, call: { ...call, id: 'x' } })
+    })
+    expect(result.current.liveToolCalls).toEqual([{ ...call, status: 'running' }])
+
+    act(() => {
+      mockSocket.handlers.ai_tool_call({ chatroomId, call: { ...call, status: 'done' } })
+    })
+    expect(result.current.liveToolCalls).toEqual([{ ...call, status: 'done' }])
+
+    act(() => {
+      mockSocket.handlers.ai_message_complete({
+        chatroomId,
+        content: 'Found 2 issues.',
+        messageId: 5,
+        toolCalls: [{ ...call, status: 'done' }],
+      })
+    })
+    expect(result.current.liveToolCalls).toEqual([])
+    expect(queryClient.getQueryData<Message[]>(getMessagesQueryKey(chatroomId))?.[0]).toMatchObject(
+      { id: 5, toolCalls: [{ ...call, status: 'done' }] },
+    )
+  })
 })

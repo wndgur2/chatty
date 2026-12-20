@@ -1,4 +1,5 @@
 import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
+import { toolCallsFromContext } from '../../connectors/services/tool-call-view';
 import type { OwnerScope } from '../../auth/utils/owner-scope.util';
 import { FcmPushService } from '../../notifications/services/fcm-push.service';
 import { SendMessageDto } from '../dto/send-message.dto';
@@ -181,7 +182,10 @@ export class MessagesService {
               ? {
                   tools: {
                     definitions: toolkit.definitions,
-                    execute: (name, args) => toolkit.execute(name, args),
+                    execute: (name, args) =>
+                      toolkit.execute(name, args, (call) =>
+                        this.messageStreamService.toolCall(chatroomId, call),
+                      ),
                   },
                 }
               : undefined,
@@ -222,6 +226,7 @@ export class MessagesService {
         chatroomId,
         fullContent,
         aiDbMessage.id.toString(),
+        toolCallsFromContext(toolkit ? { toolCalls: toolkit.calls } : null),
       );
 
       if (proactive && room.userId !== null) {

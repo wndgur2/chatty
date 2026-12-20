@@ -16,10 +16,12 @@ import type {
 import { ConnectorCryptoService } from './connector-crypto.service';
 import { ConnectorOAuthService } from './connector-oauth.service';
 import { findConnector, qualifiedToolName } from './connector-registry';
+import { toolCallView, type ToolCallView } from './tool-call-view';
 
 const MAX_RESULT_CHARS = 6000;
 
 export type ToolCallRecord = {
+  id: string;
   connectorId: string;
   tool: string;
   ok: boolean;
@@ -30,7 +32,12 @@ export interface ConnectorToolkit {
   definitions: ToolDefinition[];
   /** Human-readable names of the connectors behind the tools. */
   connectorNames: string[];
-  execute(name: string, args: ToolArgs): Promise<string>;
+  /** onEvent hears each call start and finish, for live UI. */
+  execute(
+    name: string,
+    args: ToolArgs,
+    onEvent?: (view: ToolCallView) => void,
+  ): Promise<string>;
   calls: ToolCallRecord[];
 }
 
@@ -133,30 +140,37 @@ export class ConnectorToolRunnerService {
       definitions,
       connectorNames,
       calls,
-      execute: async (name, args) => {
+      execute: async (name, args, onEvent) => {
         const target = bound.get(name);
         if (!target) {
           return JSON.stringify({ error: `Unknown tool "${name}".` });
         }
+        const call = {
+          id: `${calls.length + 1}`,
+          connectorId: target.connector.id,
+          tool: target.tool.name,
+        };
+        const notify = (status: ToolCallView['status']) => {
+          try {
+            onEvent?.(toolCallView(call, status));
+          } catch {
+            // The UI hook must never break a tool call.
+          }
+        };
+        notify('running');
         const started = Date.now();
         try {
           const result = await target.tool.execute(args ?? {}, {
             credentials: target.credentials,
             http: this.http,
           });
-          calls.push({
-            connectorId: target.connector.id,
-            tool: target.tool.name,
-            ok: true,
-          });
+          calls.push({ ...call, ok: true });
+          notify('done');
           this.logger.debug(`Tool ${name} ok in ${Date.now() - started}ms`);
           return clip(JSON.stringify(result ?? { ok: true }));
         } catch (err) {
-          calls.push({
-            connectorId: target.connector.id,
-            tool: target.tool.name,
-            ok: false,
-          });
+          calls.push({ ...call, ok: false });
+          notify('failed');
           const message =
             err instanceof ConnectorRequestError ||
             err instanceof ToolArgumentError ||

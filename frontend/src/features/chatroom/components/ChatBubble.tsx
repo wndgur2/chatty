@@ -4,6 +4,7 @@ import Avatar from '../../../shared/ui/Avatar'
 import type { Chatroom, Message } from '../../../types/api'
 import { formatTime } from '../../../shared/lib/date'
 import { AiMarkdownContent } from './AiMarkdownContent'
+import ToolCallList from './ToolCallList'
 
 interface ChatBubbleProps {
   message: Message
@@ -43,6 +44,8 @@ export default function ChatBubble({ message, chatroom }: ChatBubbleProps) {
           </span>
           {!isUser && <span className="text-[10px] text-gray-500">{timeString}</span>}
         </div>
+
+        {!isUser && message.toolCalls?.length ? <ToolCallList calls={message.toolCalls} /> : null}
 
         {message.content ? (
           <div

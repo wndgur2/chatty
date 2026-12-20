@@ -20,7 +20,9 @@ function wrapper({ children }: { children: ReactNode }) {
 
 describe('useMessages', () => {
   it('fetches messages with query params', async () => {
-    getMessagesSpy.mockResolvedValueOnce([{ id: 1, sender: 'user', content: 'Hi', createdAt: '2026-01-01' }])
+    getMessagesSpy.mockResolvedValueOnce([
+      { id: 1, sender: 'user', content: 'Hi', createdAt: '2026-01-01' },
+    ])
 
     const { result } = renderHook(() => useMessages(9, 20, 0), { wrapper })
 
@@ -54,15 +56,15 @@ describe('useSendMessage', () => {
   })
 
   it('does not mutate cache optimistically before request resolves', async () => {
-    sendMessageSpy.mockImplementationOnce(
-      () => new Promise(() => {}),
-    )
+    sendMessageSpy.mockImplementationOnce(() => new Promise(() => {}))
     const client = createTestQueryClient()
     const localWrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     )
     const queryKey = getMessagesQueryKey(12)
-    client.setQueryData(queryKey, [{ id: 1, sender: 'ai', content: 'ready', createdAt: '2026-01-01' }])
+    client.setQueryData(queryKey, [
+      { id: 1, sender: 'ai', content: 'ready', createdAt: '2026-01-01' },
+    ])
 
     const { result } = renderHook(() => useSendMessage(), { wrapper: localWrapper })
 
@@ -71,9 +73,10 @@ describe('useSendMessage', () => {
     })
 
     await waitFor(() => {
-      const cachedMessages = client.getQueryData<
-        Array<{ id: number; sender: 'ai' | 'user'; content: string; createdAt: string }>
-      >(queryKey)
+      const cachedMessages =
+        client.getQueryData<
+          Array<{ id: number; sender: 'ai' | 'user'; content: string; createdAt: string }>
+        >(queryKey)
       expect(cachedMessages).toEqual([
         { id: 1, sender: 'ai', content: 'ready', createdAt: '2026-01-01' },
       ])
