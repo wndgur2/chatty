@@ -1,5 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
-import { login as loginRequest, mergeGuestSession } from '../../../api/auth'
+import { login, loginWithGoogle, mergeGuestSession } from '../../../api/auth'
+import type { GoogleLoginRequest, LoginRequest } from '../../../types/api'
 import {
   clearGuestSession,
   getGuestAccessToken,
@@ -9,7 +10,8 @@ import {
 
 export const useLogin = () => {
   return useMutation({
-    mutationFn: loginRequest,
+    mutationFn: (request: LoginRequest | GoogleLoginRequest) =>
+      'credential' in request ? loginWithGoogle(request) : login(request),
     onSuccess: async (response) => {
       setAccessToken(response.accessToken)
       setCurrentUser(response.user)

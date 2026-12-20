@@ -5,6 +5,7 @@ import type { StringValue } from 'ms';
 import { PrismaModule } from '../prisma/prisma.module';
 import { AuthController } from './controllers/auth.controller';
 import { AuthService } from './services/auth.service';
+import { GoogleIdentityService } from './services/google-identity.service';
 import { DEV_JWT_SECRET_FALLBACK } from './constants/auth.constants';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { UserOnlyGuard } from './guards/user-only.guard';
@@ -21,7 +22,7 @@ import { UserOnlyGuard } from './guards/user-only.guard';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, UserOnlyGuard],
+  providers: [AuthService, GoogleIdentityService, JwtStrategy, UserOnlyGuard],
   exports: [UserOnlyGuard],
 })
 export class AuthModule {}

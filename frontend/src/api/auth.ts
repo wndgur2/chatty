@@ -1,8 +1,16 @@
-import type { LoginRequest, LoginResponse } from '../types/api'
+import type { AuthConfig, GoogleLoginRequest, LoginRequest, LoginResponse } from '../types/api'
 import { apiClient } from './client'
 
 export function login(data: LoginRequest): Promise<LoginResponse> {
   return apiClient.post('/auth/login', data)
+}
+
+export function loginWithGoogle(data: GoogleLoginRequest): Promise<LoginResponse> {
+  return apiClient.post('/auth/google', data)
+}
+
+export function getAuthConfig(): Promise<AuthConfig> {
+  return apiClient.get('/auth/config')
 }
 
 export interface GuestSessionResponse {

@@ -10,6 +10,9 @@ generator client {
 model User {
   id        BigInt   @id @default(autoincrement())
   username  String   @unique @db.VarChar(255)
+  /// Google account id ("sub" of a verified ID token); the sign-in identity.
+  googleSub String?  @unique @map("google_sub") @db.VarChar(255)
+  email     String?  @db.VarChar(320)
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 

@@ -1,6 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
-import { AuthService } from '../../services/auth.service';
+import { ConfigService } from '@nestjs/config';
+import { UnauthorizedException } from '@nestjs/common';
+import { AuthService, usernameBase } from '../../services/auth.service';
+import { GoogleIdentityService } from '../../services/google-identity.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { LoginDto } from '../../dto/login.dto';
 import {
@@ -14,6 +17,7 @@ describe('AuthService', () => {
     user: {
       findUnique: jest.fn(),
       create: jest.fn(),
+      update: jest.fn(),
     },
     guestSession: {
       create: jest.fn(),
@@ -24,17 +28,121 @@ describe('AuthService', () => {
     signAsync: jest.fn(),
     verifyAsync: jest.fn(),
   };
+  const mockGoogle = {
+    enabled: false,
+    clientId: undefined as string | undefined,
+    verify: jest.fn(),
+  };
+  let env: Record<string, string> = {};
 
-  beforeEach(async () => {
+  const build = async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AuthService,
         { provide: PrismaService, useValue: mockPrisma },
         { provide: JwtService, useValue: mockJwtService },
+        { provide: GoogleIdentityService, useValue: mockGoogle },
+        { provide: ConfigService, useValue: { get: (k: string) => env[k] } },
       ],
     }).compile();
+    return module.get<AuthService>(AuthService);
+  };
 
-    service = module.get<AuthService>(AuthService);
+  beforeEach(async () => {
+    env = {};
+    mockGoogle.enabled = false;
+    mockGoogle.clientId = undefined;
+    service = await build();
+  });
+
+  describe('with Google sign-in set up', () => {
+    beforeEach(async () => {
+      mockGoogle.enabled = true;
+      mockGoogle.clientId = 'cid.apps.googleusercontent.com';
+      mockJwtService.signAsync.mockResolvedValue('jwt');
+      service = await build();
+    });
+
+    it('turns username sign-in off and says so in the config', async () => {
+      expect(service.config()).toEqual({
+        googleClientId: 'cid.apps.googleusercontent.com',
+        usernameLogin: false,
+      });
+      await expect(service.login({ username: 'alice' })).rejects.toThrow(
+        'Sign in with Google.',
+      );
+      expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('keeps username sign-in when turned on, but never for a Google account', async () => {
+      env.AUTH_USERNAME_LOGIN = 'true';
+      service = await build();
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 1n,
+        username: 'alice',
+        googleSub: 'g-1',
+      });
+      await expect(service.login({ username: 'alice' })).rejects.toThrow(
+        'Sign in with Google.',
+      );
+    });
+
+    it('signs in the account tied to the Google id', async () => {
+      mockGoogle.verify.mockResolvedValue({ sub: 'g-1', email: 'a@x.com' });
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 5n,
+        username: 'a',
+        googleSub: 'g-1',
+        email: 'a@x.com',
+      });
+      const result = await service.loginWithGoogle('token');
+      expect(mockGoogle.verify).toHaveBeenCalledWith('token');
+      expect(mockPrisma.user.findUnique).toHaveBeenCalledWith({
+        where: { googleSub: 'g-1' },
+      });
+      expect(mockPrisma.user.create).not.toHaveBeenCalled();
+      expect(result).toEqual({
+        accessToken: 'jwt',
+        user: { id: '5', username: 'a' },
+      });
+    });
+
+    it('creates a new account and never takes over a username', async () => {
+      mockGoogle.verify.mockResolvedValue({ sub: 'g-2', email: 'sam@x.com' });
+      mockPrisma.user.findUnique
+        .mockResolvedValueOnce(null) // no account for this Google id
+        .mockResolvedValueOnce({ id: 1n }) // "sam" is taken
+        .mockResolvedValueOnce(null); // "sam-xxxxxx" is free
+      mockPrisma.user.create.mockImplementation(
+        (args: { data: { username: string } }) =>
+          Promise.resolve({ id: 9n, ...args.data }),
+      );
+      const result = await service.loginWithGoogle('token');
+      const data = (
+        mockPrisma.user.create.mock.calls[0] as [
+          { data: { username: string; googleSub: string; email: string } },
+        ]
+      )[0].data;
+      expect(data.username).toMatch(/^sam-[0-9a-f]{6}$/);
+      expect(data).toMatchObject({ googleSub: 'g-2', email: 'sam@x.com' });
+      expect(result.user.id).toBe('9');
+    });
+
+    it('rejects a token Google does not vouch for', async () => {
+      mockGoogle.verify.mockRejectedValue(
+        new UnauthorizedException('Google sign-in failed. Try again.'),
+      );
+      await expect(service.loginWithGoogle('forged')).rejects.toThrow(
+        'Google sign-in failed',
+      );
+      expect(mockPrisma.user.create).not.toHaveBeenCalled();
+    });
+  });
+
+  it('makes usernames from a Google profile', () => {
+    expect(usernameBase('Sam.Lee+x@gmail.com')).toBe('sam.lee-x');
+    expect(usernameBase(undefined, '이 정혁')).toBe('user');
+    expect(usernameBase(undefined, 'Jung Lee')).toBe('jung-lee');
   });
 
   afterEach(() => {
