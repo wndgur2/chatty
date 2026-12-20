@@ -75,4 +75,20 @@ describe('ModelCatalogService', () => {
       paidDailyLimit: 100,
     });
   });
+
+  it('hides paid models when the daily limit is 0', async () => {
+    const { service, usage, cloud } = setup();
+    usage.dailyLimit = 0;
+    expect((await service.list()).models.map((m) => m.id)).toEqual([
+      'qwen2.5:1.5b',
+    ]);
+    expect(cloud.listChatModels).not.toHaveBeenCalled();
+  });
+
+  it('does not cache a list missing the free models', async () => {
+    const { service, port } = setup();
+    port.listChatModels.mockRejectedValueOnce(new Error('starting'));
+    expect(await service.isInstalled('qwen2.5:1.5b')).toBe(false);
+    expect(await service.isInstalled('qwen2.5:1.5b')).toBe(true);
+  });
 });

@@ -37,7 +37,7 @@ export interface ChatGenerationOptions {
 
 function isToolsUnsupportedError(err: unknown): boolean {
   const message = err instanceof Error ? err.message : String(err);
-  return /does not support tools/i.test(message);
+  return /does not support tools|support tool use/i.test(message);
 }
 
 @Injectable()

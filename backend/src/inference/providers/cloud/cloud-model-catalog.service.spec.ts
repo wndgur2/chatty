@@ -76,4 +76,19 @@ describe('CloudModelCatalogService', () => {
       },
     ]);
   });
+
+  it('skips variant ids and does not refetch right after a failure', async () => {
+    fetchMock.mockRejectedValue(new Error('offline'));
+    const service = new CloudModelCatalogService(
+      config({
+        OPENROUTER_API_KEY: 'k',
+        PAID_CHAT_MODELS: 'anthropic/claude-x:thinking, google/gemini-4-neon',
+      }),
+    );
+    expect((await service.listChatModels()).map((m) => m.id)).toEqual([
+      'google/gemini-4-neon',
+    ]);
+    await service.listChatModels();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

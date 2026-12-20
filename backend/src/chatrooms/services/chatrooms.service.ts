@@ -178,11 +178,13 @@ export class ChatroomsService {
       throw new BadRequestException(
         `Model "${dto.chatModel}" is not available on this server.`,
       );
-    } else if (
-      this.modelCatalog.isPaid(dto.chatModel) &&
-      scope.kind !== 'user'
-    ) {
-      throw new BadRequestException('Sign in to use paid models.');
+    } else if (this.modelCatalog.isPaid(dto.chatModel)) {
+      if (scope.kind !== 'user')
+        throw new BadRequestException('Sign in to use paid models.');
+      if (!(await this.modelCatalog.canUsePaid(scope.userId)))
+        throw new BadRequestException(
+          'Paid models are not enabled for this account.',
+        );
     }
     return {
       ...(dto.chatModel !== undefined && { chatModel: dto.chatModel }),

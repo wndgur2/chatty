@@ -13,6 +13,15 @@ import {
 /** Public list with names, prices and features; no key needed. */
 export const OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models';
 const CACHE_MS = 6 * 60 * 60 * 1000;
+/** After a failed fetch, wait this long before trying again. */
+const RETRY_MS = 5 * 60 * 1000;
+
+/** "company/model" with no variant suffix, so it maps to a direct id too. */
+export function isSimpleCloudId(id: string): boolean {
+  return (
+    cloudProviderOf(id) !== undefined && /^[a-z]+\/[A-Za-z0-9._-]+$/.test(id)
+  );
+}
 
 type OpenRouterModel = {
   id: string;
@@ -40,6 +49,8 @@ export class CloudModelCatalogService {
   private readonly keys: CloudKeys;
   private readonly wanted: string[];
   private cache?: { at: number; byId: Map<string, OpenRouterModel> };
+  private failedAt?: number;
+  private inFlight?: Promise<Map<string, OpenRouterModel> | undefined>;
 
   constructor(config: ConfigService) {
     this.keys = readCloudKeys((name) => config.get<string>(name));
@@ -47,7 +58,7 @@ export class CloudModelCatalogService {
       .get<string>('PAID_CHAT_MODELS', '')
       .split(',')
       .map((m) => m.trim())
-      .filter((m) => cloudProviderOf(m));
+      .filter(isSimpleCloudId);
     this.wanted = listed.length ? listed : DEFAULT_PAID_MODELS;
   }
 
@@ -87,9 +98,20 @@ export class CloudModelCatalogService {
   }
 
   /** OpenRouter's catalog by id, or undefined when it cannot be read. */
-  private async metadata(): Promise<Map<string, OpenRouterModel> | undefined> {
+  private metadata(): Promise<Map<string, OpenRouterModel> | undefined> {
     if (this.cache && Date.now() - this.cache.at < CACHE_MS)
-      return this.cache.byId;
+      return Promise.resolve(this.cache.byId);
+    if (this.failedAt && Date.now() - this.failedAt < RETRY_MS)
+      return Promise.resolve(this.cache?.byId);
+    this.inFlight ??= this.fetchMetadata().finally(() => {
+      this.inFlight = undefined;
+    });
+    return this.inFlight;
+  }
+
+  private async fetchMetadata(): Promise<
+    Map<string, OpenRouterModel> | undefined
+  > {
     try {
       const res = await fetch(OPENROUTER_MODELS_URL, {
         signal: AbortSignal.timeout(10_000),
@@ -98,8 +120,10 @@ export class CloudModelCatalogService {
       const body = (await res.json()) as { data?: OpenRouterModel[] };
       const byId = new Map((body.data ?? []).map((m) => [m.id, m]));
       this.cache = { at: Date.now(), byId };
+      this.failedAt = undefined;
       return byId;
     } catch (err) {
+      this.failedAt = Date.now();
       this.logger.warn(
         `Could not read the paid model catalog: ${(err as Error).message}`,
       );

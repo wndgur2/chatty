@@ -104,7 +104,14 @@ Buddies run on the free Ollama model by default. Signed-in users can also pick p
    - Anthropic: https://console.anthropic.com/settings/keys
    - Google: https://aistudio.google.com/apikey (Gemini API key on a billed project)
 2. Put it in `deploy/.env` as `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`, then redeploy. Only companies with a key show up in the model list.
-3. Optional: `PAID_CHAT_MODELS` (comma-separated OpenRouter ids) changes which models are offered; `PAID_MODEL_DAILY_LIMIT` (default 100) caps paid replies per user per UTC day. Past the cap, or for guests, the buddy answers with the free model.
+3. Limit the cost. Sign-in needs only a username, so anyone can make accounts:
+   - `PAID_MODEL_USERS`: comma-separated usernames allowed to use paid models (empty = every signed-in user).
+   - `PAID_MODEL_DAILY_LIMIT` (default 100): paid replies per user per UTC day.
+   - `PAID_MODEL_GLOBAL_DAILY_LIMIT` (default 1000): paid replies for everyone together per UTC day. Either limit at 0 turns paid models off.
+   - `PAID_MAX_OUTPUT_TOKENS` (default 2048): output cap per request.
+   - Also set a spending limit on the key itself at the provider.
+   Past a limit, for guests, or when the provider fails before answering (no credit, rate limit), the buddy answers with the free model.
+4. Optional: `PAID_CHAT_MODELS` (comma-separated OpenRouter ids, no `:variant` suffix) changes which models are offered.
 
 Model names, prices and tool support come from OpenRouter's public model list. A company's own key is used before OpenRouter; Anthropic and Google are called through their OpenAI-compatible endpoints.
 

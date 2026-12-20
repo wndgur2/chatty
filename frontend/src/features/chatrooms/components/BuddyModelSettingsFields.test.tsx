@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import BuddyModelSettingsFields from './BuddyModelSettingsFields'
 import { DEFAULT_MODEL_SETTINGS, creativityLevel, sameModelSettings } from '../lib/modelSettings'
 import type { BuddyModelSettings } from '../../../types/api'
@@ -61,6 +61,10 @@ function Harness({
 }
 
 describe('BuddyModelSettingsFields', () => {
+  beforeEach(() => {
+    auth.user = { id: 1 }
+  })
+
   it('lists free models, then paid ones by company with prices', () => {
     auth.user = { id: 1 }
     render(<Harness initial={DEFAULT_MODEL_SETTINGS} onChange={vi.fn()} />)
@@ -100,7 +104,6 @@ describe('BuddyModelSettingsFields', () => {
     const paid = [...select.options].filter((o) => o.value.includes('/'))
     expect(paid.every((o) => o.disabled)).toBe(true)
     expect(screen.getByText(/Sign in to use paid models/)).toBeTruthy()
-    auth.user = { id: 1 }
   })
 
   it('changes model, creativity and reply length', () => {

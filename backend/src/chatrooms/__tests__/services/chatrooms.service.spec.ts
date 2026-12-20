@@ -26,6 +26,7 @@ const mockModelCatalog = {
     ),
   ),
   isPaid: jest.fn((model: string) => model.includes('/')),
+  canUsePaid: jest.fn().mockResolvedValue(true),
 };
 
 describe('ChatroomsService', () => {

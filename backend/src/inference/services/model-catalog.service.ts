@@ -41,6 +41,11 @@ export class ModelCatalogService {
     return (await this.available()).some((m) => m.id === model);
   }
 
+  /** Whether a signed-in user may pick paid models. */
+  canUsePaid(userId: bigint): Promise<boolean> {
+    return this.usage.isAllowed(userId);
+  }
+
   isPaid(model: string | null | undefined): boolean {
     return !!model && cloudProviderOf(model) !== undefined;
   }
@@ -81,17 +86,20 @@ export class ModelCatalogService {
         this.logger.warn('Could not list chat models', err);
         return undefined;
       }),
-      this.cloud.listChatModels().catch((err: Error) => {
-        this.logger.warn('Could not list paid models', err);
-        return [] as ChatModelInfo[];
-      }),
+      this.usage.dailyLimit > 0
+        ? this.cloud.listChatModels().catch((err: Error) => {
+            this.logger.warn('Could not list paid models', err);
+            return [] as ChatModelInfo[];
+          })
+        : Promise.resolve([] as ChatModelInfo[]),
     ]);
     if (!free && this.cache) return this.cache.models;
     const models = [
       ...(free ?? []).map((m) => ({ ...m, tier: 'free' as const })),
       ...paid,
     ];
-    this.cache = { at: Date.now(), models };
+    // A failed free listing is not cached, so the next call tries again.
+    if (free) this.cache = { at: Date.now(), models };
     return models;
   }
 }

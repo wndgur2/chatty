@@ -85,7 +85,7 @@ describe('CloudChatCompletionAdapter', () => {
     expect(chunks).toEqual([
       { delta: 'Hel' },
       { delta: 'lo' },
-      { delta: '', toolCalls: [{ name: 'wiki', arguments: { q: 'cat' } }] },
+      { delta: '', toolCalls: [{ name: 'wiki', arguments: { q: 'cat' }, id: 'a' }] },
     ]);
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('https://openrouter.ai/api/v1/chat/completions');
@@ -97,15 +97,17 @@ describe('CloudChatCompletionAdapter', () => {
       model: 'anthropic/claude-sonnet-5.5',
       stream: true,
       temperature: 1, // Anthropic caps at 1
-      max_tokens: 300,
+      max_tokens: 2048, // never below the paid default
     });
     expect(body).not.toHaveProperty('repeat_penalty');
   });
 
   it('calls OpenAI directly without temperature', async () => {
-    fetchMock.mockResolvedValue(sse(['[DONE]']));
+    fetchMock.mockResolvedValue(
+      sse([{ choices: [{ delta: { content: 'ok' } }] }, '[DONE]']),
+    );
     const adapter = new CloudChatCompletionAdapter(
-      config({ OPENAI_API_KEY: 'oa' }),
+      config({ OPENAI_API_KEY: 'oa', PAID_MAX_OUTPUT_TOKENS: '500' }),
     );
     await collect(
       adapter.stream({
@@ -120,7 +122,7 @@ describe('CloudChatCompletionAdapter', () => {
     const body = JSON.parse(init.body as string) as Record<string, unknown>;
     expect(body).toMatchObject({
       model: 'gpt-6.2-sol',
-      max_completion_tokens: 100,
+      max_completion_tokens: 500,
     });
     expect(body).not.toHaveProperty('temperature');
   });
@@ -143,6 +145,83 @@ describe('CloudChatCompletionAdapter', () => {
     ).rejects.toThrow(/google \(direct\) answered 429/);
   });
 
+  it('fails on an error inside the stream or an empty reply', async () => {
+    const adapter = new CloudChatCompletionAdapter(
+      config({ OPENROUTER_API_KEY: 'k' }),
+    );
+    const req = {
+      model: 'google/gemini-4-neon',
+      systemPrompt: '',
+      messages: [],
+    };
+
+    fetchMock.mockResolvedValueOnce(
+      sse([
+        {
+          error: { message: 'overloaded' },
+          choices: [{ finish_reason: 'error' }],
+        },
+      ]),
+    );
+    await expect(collect(adapter.stream(req))).rejects.toMatchObject({
+      message: expect.stringContaining('overloaded') as unknown,
+      beforeOutput: true,
+    });
+
+    fetchMock.mockResolvedValueOnce(sse(['[DONE]']));
+    await expect(collect(adapter.stream(req))).rejects.toThrow('empty reply');
+  });
+
+  it('keeps the provider call id and extra data for the next round', async () => {
+    fetchMock.mockResolvedValue(
+      sse([
+        {
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: 'g-1',
+                    function: { name: 'weather', arguments: '{}' },
+                    extra_content: { google: { thought_signature: 'sig' } },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ]),
+    );
+    const adapter = new CloudChatCompletionAdapter(
+      config({ GEMINI_API_KEY: 'g' }),
+    );
+    const chunks = await collect(
+      adapter.stream({
+        model: 'google/gemini-4-neon',
+        systemPrompt: '',
+        messages: [],
+        tools: [{ name: 'weather' }],
+      }),
+    );
+    const call = chunks[0].toolCalls![0];
+    expect(call).toEqual({
+      name: 'weather',
+      arguments: {},
+      id: 'g-1',
+      extra: { google: { thought_signature: 'sig' } },
+    });
+    expect(
+      toWireMessages('', [
+        { role: 'assistant', content: '', toolCalls: [call] },
+      ])[1],
+    ).toMatchObject({
+      tool_calls: [
+        { id: 'g-1', extra_content: { google: { thought_signature: 'sig' } } },
+      ],
+    });
+  });
+
   it('refuses a model with no key', async () => {
     const adapter = new CloudChatCompletionAdapter(config({}));
     await expect(
@@ -155,6 +234,39 @@ describe('CloudChatCompletionAdapter', () => {
 });
 
 describe('toWireMessages', () => {
+  it('sends later system notes as a user turn', () => {
+    const wire = toWireMessages('sys', [
+      { role: 'user', content: 'bye' },
+      { role: 'assistant', content: 'See you!' },
+      { role: 'system', content: 'Write a short follow-up.' },
+    ]);
+    expect(wire.map((m) => m.role)).toEqual([
+      'system',
+      'user',
+      'assistant',
+      'user',
+    ]);
+  });
+
+  it('turns tool turns into text when the request has no tools', () => {
+    const wire = toWireMessages(
+      'sys',
+      [
+        {
+          role: 'assistant',
+          content: '',
+          toolCalls: [{ name: 'wiki', arguments: { q: 'x' } }],
+        },
+        { role: 'tool', toolName: 'wiki', content: 'X is a letter' },
+      ],
+      { withTools: false },
+    );
+    expect(wire.slice(1)).toEqual([
+      { role: 'assistant', content: '[Used tools: wiki({"q":"x"})]' },
+      { role: 'user', content: 'Result of wiki:\nX is a letter' },
+    ]);
+  });
+
   it('links tool results to the call that asked for them', () => {
     const wire = toWireMessages('sys', [
       { role: 'user', content: 'weather and wiki?' },
