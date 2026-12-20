@@ -294,6 +294,37 @@ Send a message from the user to the AI. The assistant reply is **streamed over S
 
 ---
 
+## 3A. AI Tool Connectors
+
+The AI can call external services (45 connectors: GitHub, Notion, Slack, Jira, Linear, Weather, ...) while it answers a user message. A user saves an API key once per connector, then turns connectors on per chatroom. Tools that change something (create an issue, send a message) run only when the chatroom allows actions for that connector. Proactive messages never use tools.
+
+Keys are encrypted with AES-256-GCM using `CONNECTOR_SECRET_KEY`. Without that variable, `credentialsEnabled` is `false` and only connectors that need no key can be used.
+
+### 3A.1 List connectors
+
+- **Method:** `GET /api/connectors`
+- **Response:** `{ "credentialsEnabled": true, "connectors": [ { "id", "name", "category", "description", "docsUrl", "authFields": [ { "key", "label", "secret", "optional", "placeholder", "helpText" } ], "tools": [ { "name", "description", "access": "read" | "write" } ], "requiresCredentials", "connected", "needsReconnect", "values": { /* saved non-secret fields only */ } } ] }`
+
+### 3A.2 Save connector credentials
+
+- **Method:** `PUT /api/connectors/:connectorId`
+- **Body:** `{ "credentials": { "token": "..." } }` (keys from `authFields`). A blank secret field keeps the stored value, unless a non-secret field (such as a self-hosted URL) changed: then the secret must be entered again.
+- **Errors:** `400` unknown or missing field, `404` unknown connector, `503` when `CONNECTOR_SECRET_KEY` is not set.
+
+### 3A.3 Remove connector credentials
+
+- **Method:** `DELETE /api/connectors/:connectorId`
+- **Response:** `200 { "success": true }`
+
+### 3A.4 Get / set chatroom connectors
+
+- **Method:** `GET /api/chatrooms/:chatroomId/connectors`
+- **Method:** `PUT /api/chatrooms/:chatroomId/connectors`
+- **Body:** `{ "connectors": [ { "connectorId": "github", "allowWrite": false } ] }` (replaces the whole list)
+- **Response:** `{ "connectors": [ { "connectorId", "name", "allowWrite", "ready" } ] }` where `ready` is `false` when a needed key is missing.
+
+---
+
 ## 4. Notifications
 
 ### 4.1 Register FCM Device Token

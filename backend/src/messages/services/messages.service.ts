@@ -8,6 +8,7 @@ import { MessageStreamService } from './message-stream.service';
 import { MessagesRepository } from '../repositories/messages.repository';
 import { ChatroomStateRepository } from '../repositories/chatroom-state.repository';
 import {
+  buildConnectorToolsPrompt,
   buildProactiveLastInstruction,
   NORMAL_CHAT_BASE_SYSTEM,
   STABLE_VOLUNTARY_ALIGNMENT,
@@ -23,6 +24,7 @@ import {
 } from '../memory/formatters/memory.formatter';
 import { ConfigService } from '@nestjs/config';
 import { parseConfigInt } from '../../common/utils/parse-config-number.util';
+import { ConnectorToolRunnerService } from '../../connectors/services/connector-tool-runner.service';
 
 const PROACTIVE_HISTORY_WINDOW_SIZE = 5;
 const DEFAULT_HISTORY_WINDOW_SIZE = 8;
@@ -43,6 +45,7 @@ export class MessagesService {
     private readonly memoryExtractorService: MemoryExtractorService,
     private readonly memoryRetrieverService: MemoryRetrieverService,
     private readonly configService: ConfigService,
+    private readonly connectorToolRunner: ConnectorToolRunnerService,
   ) {}
 
   async findHistory(
@@ -135,7 +138,24 @@ export class MessagesService {
       );
       const canonicalBlock = formatCanonicalMemories(canonical);
       const snippetsBlock = formatMemorySnippets(snippets);
-      const resolvedSystemPrompt = [systemPrompt, canonicalBlock, snippetsBlock]
+      // Connectors are offered only on replies, never on proactive messages.
+      const toolkit = proactive
+        ? null
+        : await this.connectorToolRunner
+            .buildForChatroom(chatroomId)
+            .catch((err) => {
+              this.logger.warn('Loading connector tools failed', err);
+              return null;
+            });
+      const toolsBlock = toolkit
+        ? buildConnectorToolsPrompt(toolkit.connectorNames)
+        : '';
+      const resolvedSystemPrompt = [
+        systemPrompt,
+        toolsBlock,
+        canonicalBlock,
+        snippetsBlock,
+      ]
         .filter((s) => s.length > 0)
         .join('\n\n');
 
@@ -148,12 +168,35 @@ export class MessagesService {
       }
 
       this.messageStreamService.setTyping(chatroomId, true);
-      const fullContent = await this.chatGenerationService.generate(
-        history,
-        resolvedSystemPrompt,
-        (chunk) => this.messageStreamService.streamChunk(chatroomId, chunk),
-        proactive ? { proactive: true } : undefined,
-      );
+      let fullContent: string;
+      let generationFailed = false;
+      try {
+        fullContent = await this.chatGenerationService.generate(
+          history,
+          resolvedSystemPrompt,
+          (chunk) => this.messageStreamService.streamChunk(chatroomId, chunk),
+          proactive
+            ? { proactive: true }
+            : toolkit
+              ? {
+                  tools: {
+                    definitions: toolkit.definitions,
+                    execute: (name, args) => toolkit.execute(name, args),
+                  },
+                }
+              : undefined,
+        );
+      } catch (err) {
+        // Tools may already have sent or changed something: keep a record of
+        // them in the chat instead of failing silently.
+        if (!toolkit?.calls.length) throw err;
+        this.logger.error(
+          `Reply generation failed after tool calls in room ${chatroomId}`,
+          err,
+        );
+        generationFailed = true;
+        fullContent = buildToolFailureNote(toolkit.calls);
+      }
 
       this.messageStreamService.setTyping(chatroomId, false);
       const aiDbMessage = await this.messagesRepository.createMessage(
@@ -165,7 +208,13 @@ export class MessagesService {
           triggerReason: proactive
             ? 'scheduler_evaluation_yes'
             : 'user_request',
-          triggerContext: proactive ? { source: 'scheduler' } : null,
+          triggerContext: proactive
+            ? { source: 'scheduler' }
+            : toolkit?.calls.length
+              ? generationFailed
+                ? { toolCalls: toolkit.calls, generationFailed: true }
+                : { toolCalls: toolkit.calls }
+              : null,
         },
       );
       await this.chatroomStateRepository.resetDelay(chatRoomIdBigInt);
@@ -215,4 +264,17 @@ export class MessagesService {
       throw new ForbiddenException('You do not own this chatroom.');
     }
   }
+}
+
+function buildToolFailureNote(
+  calls: { connectorId: string; tool: string; ok: boolean }[],
+): string {
+  const lines = calls.map(
+    (c) => `- ${c.connectorId} ${c.tool}: ${c.ok ? 'done' : 'failed'}`,
+  );
+  return [
+    'I could not finish my reply, but I already used these tools:',
+    ...lines,
+    'Please check them before asking me again.',
+  ].join('\n');
 }

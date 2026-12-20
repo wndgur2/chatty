@@ -13,9 +13,10 @@ model User {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  devices                UserDevice[]
-  chatrooms              Chatroom[]
-  mergedGuestSessions    GuestSession[] @relation("GuestSessionMerge")
+  devices              UserDevice[]
+  chatrooms            Chatroom[]
+  mergedGuestSessions  GuestSession[]        @relation("GuestSessionMerge")
+  connectorConnections ConnectorConnection[]
 
   @@map("users")
 }
@@ -26,21 +27,22 @@ model GuestSession {
   mergedAt         DateTime? @map("merged_at")
   mergedIntoUserId BigInt?   @map("merged_into_user_id")
 
-  mergedIntoUser User?        @relation("GuestSessionMerge", fields: [mergedIntoUserId], references: [id], onDelete: SetNull)
-  chatrooms      Chatroom[]
-  memories       Memory[]
-  devices        UserDevice[]
+  mergedIntoUser       User?                 @relation("GuestSessionMerge", fields: [mergedIntoUserId], references: [id], onDelete: SetNull)
+  chatrooms            Chatroom[]
+  memories             Memory[]
+  devices              UserDevice[]
+  connectorConnections ConnectorConnection[]
 
   @@index([mergedIntoUserId])
   @@map("guest_sessions")
 }
 
 model UserDevice {
-  id             BigInt    @id @default(autoincrement())
-  userId         BigInt?   @map("user_id")
-  guestSessionId String?   @map("guest_session_id") @db.Char(36)
-  deviceToken    String    @unique @map("device_token") @db.VarChar(512)
-  registeredAt   DateTime  @default(now()) @map("registered_at")
+  id             BigInt   @id @default(autoincrement())
+  userId         BigInt?  @map("user_id")
+  guestSessionId String?  @map("guest_session_id") @db.Char(36)
+  deviceToken    String   @unique @map("device_token") @db.VarChar(512)
+  registeredAt   DateTime @default(now()) @map("registered_at")
 
   user         User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
   guestSession GuestSession? @relation(fields: [guestSessionId], references: [id], onDelete: Restrict)
@@ -61,10 +63,11 @@ model Chatroom {
   createdAt           DateTime  @default(now()) @map("created_at")
   updatedAt           DateTime  @updatedAt @map("updated_at")
 
-  user         User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  guestSession GuestSession? @relation(fields: [guestSessionId], references: [id], onDelete: Restrict)
+  user         User?               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  guestSession GuestSession?       @relation(fields: [guestSessionId], references: [id], onDelete: Restrict)
   messages     Message[]
   memories     Memory[]
+  connectors   ChatroomConnector[]
 
   @@map("chatrooms")
 }
@@ -129,11 +132,44 @@ model Memory {
   createdAt       DateTime   @default(now()) @map("created_at")
   updatedAt       DateTime   @updatedAt @map("updated_at")
 
-  chatroom     Chatroom     @relation(fields: [chatroomId], references: [id], onDelete: Cascade)
+  chatroom     Chatroom      @relation(fields: [chatroomId], references: [id], onDelete: Cascade)
   guestSession GuestSession? @relation(fields: [guestSessionId], references: [id], onDelete: Restrict)
 
   @@unique([chatroomId, kind, key])
   @@index([chatroomId, userId])
   @@index([sourceMessageId])
   @@map("memories")
+}
+
+/// Credentials an owner (member XOR guest) stored for one connector.
+model ConnectorConnection {
+  id             BigInt   @id @default(autoincrement())
+  userId         BigInt?  @map("user_id")
+  guestSessionId String?  @map("guest_session_id") @db.Char(36)
+  connectorId    String   @map("connector_id") @db.VarChar(64)
+  /// AES-256-GCM encrypted JSON of the credential fields.
+  credentials    String   @db.Text
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  user         User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  guestSession GuestSession? @relation(fields: [guestSessionId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, connectorId])
+  @@unique([guestSessionId, connectorId])
+  @@map("connector_connections")
+}
+
+/// A connector the chatroom's AI may use.
+model ChatroomConnector {
+  chatroomId  BigInt   @map("chatroom_id")
+  connectorId String   @map("connector_id") @db.VarChar(64)
+  /// Whether tools that send, create or change things are offered.
+  allowWrite  Boolean  @default(false) @map("allow_write")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  chatroom Chatroom @relation(fields: [chatroomId], references: [id], onDelete: Cascade)
+
+  @@id([chatroomId, connectorId])
+  @@map("chatroom_connectors")
 }

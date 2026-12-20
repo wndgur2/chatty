@@ -64,4 +64,101 @@ describe('OllamaChatCompletionAdapter', () => {
       }),
     );
   });
+
+  it('maps tools, tool calls and tool results to the ollama format', async () => {
+    const ollama = (adapter as any).ollama as { chat: jest.Mock };
+    function* stream() {
+      yield {
+        message: {
+          content: '',
+          tool_calls: [
+            {
+              function: {
+                name: 'weather__get_forecast',
+                arguments: { location: 'Seoul' },
+              },
+            },
+          ],
+        },
+      };
+    }
+    ollama.chat.mockResolvedValue(stream());
+
+    const chunks: unknown[] = [];
+    for await (const chunk of adapter.stream({
+      systemPrompt: 'sys',
+      messages: [
+        { role: 'user', content: 'hi' },
+        {
+          role: 'assistant',
+          content: '',
+          toolCalls: [{ name: 'github__list_my_issues', arguments: {} }],
+        },
+        { role: 'tool', toolName: 'github__list_my_issues', content: '[]' },
+      ],
+      tools: [
+        {
+          name: 'weather__get_forecast',
+          description: 'Forecast',
+          inputSchema: {
+            type: 'object',
+            properties: { location: { type: 'string' } },
+          },
+        },
+      ],
+    })) {
+      chunks.push(chunk);
+    }
+
+    expect(chunks).toEqual([
+      {
+        delta: '',
+        toolCalls: [
+          { name: 'weather__get_forecast', arguments: { location: 'Seoul' } },
+        ],
+      },
+    ]);
+    const request = (
+      ollama.chat.mock.calls as [{ tools: unknown; messages: unknown }][]
+    )[0][0];
+    expect(request.tools).toEqual([
+      {
+        type: 'function',
+        function: {
+          name: 'weather__get_forecast',
+          description: 'Forecast',
+          parameters: {
+            type: 'object',
+            properties: { location: { type: 'string' } },
+          },
+        },
+      },
+    ]);
+    expect(request.messages).toEqual([
+      { role: 'system', content: 'sys' },
+      { role: 'user', content: 'hi' },
+      {
+        role: 'assistant',
+        content: '',
+        tool_calls: [
+          { function: { name: 'github__list_my_issues', arguments: {} } },
+        ],
+      },
+      { role: 'tool', content: '[]', tool_name: 'github__list_my_issues' },
+    ]);
+  });
+
+  it('does not send a tools field when no tools are given', async () => {
+    const ollama = (adapter as any).ollama as { chat: jest.Mock };
+    ollama.chat.mockResolvedValue((function* () {})());
+    const drained: unknown[] = [];
+    for await (const chunk of adapter.stream({
+      systemPrompt: 's',
+      messages: [],
+    })) {
+      drained.push(chunk);
+    }
+    expect(drained).toEqual([]);
+    expect(ollama.chat.mock.calls[0][0]).not.toHaveProperty('tools');
+  });
 });

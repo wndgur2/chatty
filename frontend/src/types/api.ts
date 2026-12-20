@@ -69,3 +69,67 @@ export interface LoginResponse {
   accessToken: string
   user: User
 }
+
+// Connectors
+export type ConnectorCategory =
+  | 'developer'
+  | 'productivity'
+  | 'communication'
+  | 'search'
+  | 'knowledge'
+  | 'business'
+  | 'lifestyle'
+  | 'design'
+
+export interface ConnectorAuthField {
+  key: string
+  label: string
+  secret: boolean
+  placeholder?: string
+  optional?: boolean
+  helpText?: string
+}
+
+export interface ConnectorTool {
+  name: string
+  description: string
+  access: 'read' | 'write'
+}
+
+export interface Connector {
+  id: string
+  name: string
+  category: ConnectorCategory
+  description: string
+  docsUrl: string
+  requiresCredentials: boolean
+  hasWriteTools: boolean
+  authFields: ConnectorAuthField[]
+  tools: ConnectorTool[]
+  connected: boolean
+  /** Saved key can no longer be read on the server; connect again. */
+  needsReconnect: boolean
+  connectedAt: string | null
+  values: Record<string, string>
+}
+
+export interface ConnectorCatalogResponse {
+  credentialsEnabled: boolean
+  connectors: Connector[]
+}
+
+export interface ChatroomConnectorSetting {
+  connectorId: string
+  allowWrite?: boolean
+}
+
+export interface ChatroomConnector {
+  connectorId: string
+  name: string
+  allowWrite: boolean
+  ready: boolean
+}
+
+export interface ChatroomConnectorsResponse {
+  connectors: ChatroomConnector[]
+}

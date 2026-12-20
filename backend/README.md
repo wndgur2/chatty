@@ -60,6 +60,8 @@ Shared branching, commits, and PR conventions: [`.cursor/skills/git/SKILL.md`](.
    QDRANT_URL="http://127.0.0.1:6333"
    QDRANT_COLLECTION="chat_memory"
    RAG_RECENT_WINDOW="8"
+   # Optional: enables AI tool connectors that need an API key (min 16 chars)
+   CONNECTOR_SECRET_KEY="replace-with-another-strong-secret"
    RAG_TOP_K="5"
    RAG_MIN_SCORE="0.4"
    RAG_SNIPPET_CHARS="200"

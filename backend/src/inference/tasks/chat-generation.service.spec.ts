@@ -1,14 +1,28 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { ChatGenerationService } from './chat-generation.service';
+import {
+  ChatGenerationService,
+  MAX_TOOL_ROUNDS,
+} from './chat-generation.service';
 import {
   CHAT_COMPLETION_PORT,
   ChatCompletionPort,
 } from '../ports/chat-completion.port';
 
-async function* mockStream(chunks: { delta: string }[]) {
+async function* mockStream(
+  chunks: {
+    delta: string;
+    toolCalls?: { name: string; arguments: Record<string, unknown> }[];
+  }[],
+) {
   for (const c of chunks) {
     yield await Promise.resolve(c);
   }
+}
+
+async function* failingStream(message: string) {
+  await Promise.resolve();
+  if (message) throw new Error(message);
+  yield { delta: '' };
 }
 
 describe('ChatGenerationService', () => {
@@ -73,5 +87,107 @@ describe('ChatGenerationService', () => {
         },
       }),
     );
+  });
+
+  describe('with tools', () => {
+    const definitions = [{ name: 'weather__get_forecast', description: 'w' }];
+
+    it('runs requested tools and feeds results back until the model answers', async () => {
+      streamMock
+        .mockReturnValueOnce(
+          mockStream([
+            {
+              delta: '',
+              toolCalls: [
+                {
+                  name: 'weather__get_forecast',
+                  arguments: { location: 'Seoul' },
+                },
+              ],
+            },
+          ]),
+        )
+        .mockReturnValueOnce(
+          mockStream([{ delta: 'Sunny, ' }, { delta: '20C' }]),
+        );
+      const execute = jest.fn().mockResolvedValue('{"temp":20}');
+      const onChunk = jest.fn();
+
+      const full = await service.generate(
+        [{ role: 'user', content: 'weather?' }],
+        'sys',
+        onChunk,
+        { tools: { definitions, execute } },
+      );
+
+      expect(full).toBe('Sunny, 20C');
+      expect(execute).toHaveBeenCalledWith('weather__get_forecast', {
+        location: 'Seoul',
+      });
+      expect(streamMock).toHaveBeenCalledTimes(2);
+      expect(streamMock.mock.calls[0][0].tools).toEqual(definitions);
+      expect(streamMock.mock.calls[1][0].messages).toEqual([
+        { role: 'user', content: 'weather?' },
+        {
+          role: 'assistant',
+          content: '',
+          toolCalls: [
+            { name: 'weather__get_forecast', arguments: { location: 'Seoul' } },
+          ],
+        },
+        {
+          role: 'tool',
+          toolName: 'weather__get_forecast',
+          content: '{"temp":20}',
+        },
+      ]);
+      expect(onChunk).toHaveBeenLastCalledWith('Sunny, 20C');
+    });
+
+    it('withholds tools after the round limit so the model must answer', async () => {
+      const call = {
+        delta: '',
+        toolCalls: [{ name: 'weather__get_forecast', arguments: {} }],
+      };
+      streamMock.mockImplementation((req) =>
+        req.tools ? mockStream([call]) : mockStream([{ delta: 'final' }]),
+      );
+      const execute = jest.fn().mockResolvedValue('{}');
+
+      const full = await service.generate([], 'sys', undefined, {
+        tools: { definitions, execute },
+      });
+
+      expect(full).toBe('final');
+      expect(execute).toHaveBeenCalledTimes(MAX_TOOL_ROUNDS);
+      expect(streamMock).toHaveBeenCalledTimes(MAX_TOOL_ROUNDS + 1);
+    });
+
+    it('falls back to a plain answer when the model does not support tools', async () => {
+      streamMock.mockImplementation((req) => {
+        if (req.tools) {
+          return failingStream('registry/model does not support tools');
+        }
+        return mockStream([{ delta: 'plain' }]);
+      });
+      const execute = jest.fn();
+
+      const full = await service.generate([], 'sys', undefined, {
+        tools: { definitions, execute },
+      });
+
+      expect(full).toBe('plain');
+      expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('rethrows other errors', async () => {
+      streamMock.mockReturnValue(failingStream('connection refused'));
+
+      await expect(
+        service.generate([], 'sys', undefined, {
+          tools: { definitions, execute: jest.fn() },
+        }),
+      ).rejects.toThrow('connection refused');
+    });
   });
 });

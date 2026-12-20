@@ -13,6 +13,7 @@ import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { resolveAssetsDir } from './common/utils/assets-path.util';
 import { InferenceModule } from './inference/inference.module';
 import { HealthCheckModule } from './health-check/health-check.module';
+import { ConnectorsModule } from './connectors/connectors.module';
 
 const assetsRootPath = resolveAssetsDir(process.env.ASSETS_DIR);
 
@@ -32,6 +33,7 @@ const assetsRootPath = resolveAssetsDir(process.env.ASSETS_DIR);
     TasksModule,
     AuthModule,
     HealthCheckModule,
+    ConnectorsModule,
   ],
   providers: [
     {

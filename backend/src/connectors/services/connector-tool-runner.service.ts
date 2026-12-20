@@ -1,0 +1,170 @@
+import { Injectable, Logger } from '@nestjs/common';
+import type { OwnerScope } from '../../auth/utils/owner-scope.util';
+import type { ToolDefinition } from '../../inference/ports/chat-completion.port';
+import {
+  ConnectorRequestError,
+  createConnectorHttp,
+  type ConnectorHttp,
+} from '../http/connector-http';
+import { ToolArgumentError } from '../catalog/helpers';
+import { ConnectorsRepository } from '../repositories/connectors.repository';
+import type {
+  ConnectorDefinition,
+  ConnectorTool,
+  ToolArgs,
+} from '../types/connector.types';
+import { ConnectorCryptoService } from './connector-crypto.service';
+import {
+  findConnector,
+  qualifiedToolName,
+  requiresCredentials,
+} from './connector-registry';
+
+const MAX_RESULT_CHARS = 6000;
+
+export type ToolCallRecord = {
+  connectorId: string;
+  tool: string;
+  ok: boolean;
+};
+
+/** Tools a chatroom's AI may call during one reply. */
+export interface ConnectorToolkit {
+  definitions: ToolDefinition[];
+  /** Human-readable names of the connectors behind the tools. */
+  connectorNames: string[];
+  execute(name: string, args: ToolArgs): Promise<string>;
+  calls: ToolCallRecord[];
+}
+
+type BoundTool = {
+  connector: ConnectorDefinition;
+  tool: ConnectorTool;
+  credentials: Record<string, string>;
+};
+
+@Injectable()
+export class ConnectorToolRunnerService {
+  private readonly logger = new Logger(ConnectorToolRunnerService.name);
+  private readonly http: ConnectorHttp;
+
+  constructor(
+    private readonly repository: ConnectorsRepository,
+    private readonly crypto: ConnectorCryptoService,
+  ) {
+    this.http = createConnectorHttp();
+  }
+
+  async buildForChatroom(chatroomId: number): Promise<ConnectorToolkit | null> {
+    const room = await this.repository.findChatroom(BigInt(chatroomId));
+    if (!room) return null;
+    const rows = await this.repository.listChatroomConnectors(room.id);
+    if (rows.length === 0) return null;
+
+    const scope: OwnerScope | null =
+      room.userId !== null
+        ? { kind: 'user', userId: room.userId }
+        : room.guestSessionId !== null
+          ? { kind: 'guest', guestSessionId: room.guestSessionId }
+          : null;
+    if (!scope) return null;
+
+    const connections = await this.repository.listConnections(scope);
+    const credentialsById = new Map<string, Record<string, string>>();
+    for (const connection of connections) {
+      if (!this.crypto.isConfigured()) break;
+      try {
+        credentialsById.set(
+          connection.connectorId,
+          this.crypto.decrypt(connection.credentials),
+        );
+      } catch (err) {
+        this.logger.warn(
+          `Skipping ${connection.connectorId}: cannot decrypt credentials (${String(err)})`,
+        );
+      }
+    }
+
+    const bound = new Map<string, BoundTool>();
+    const definitions: ToolDefinition[] = [];
+    const connectorNames: string[] = [];
+
+    for (const row of rows) {
+      const connector = findConnector(row.connectorId);
+      if (!connector) continue;
+      const credentials = credentialsById.get(connector.id) ?? {};
+      if (requiresCredentials(connector) && !credentialsById.has(connector.id))
+        continue;
+
+      const note = connector.authFields.some(
+        (f) => f.key === 'description' && !f.secret,
+      )
+        ? credentials.description
+        : undefined;
+      let added = false;
+      for (const tool of connector.tools) {
+        if (tool.access === 'write' && !row.allowWrite) continue;
+        const name = qualifiedToolName(connector.id, tool.name);
+        bound.set(name, { connector, tool, credentials });
+        definitions.push({
+          name,
+          description: `[${connector.name}] ${tool.description}${note ? ` Purpose: ${note}` : ''}`,
+          inputSchema: tool.parameters,
+        });
+        added = true;
+      }
+      if (added) connectorNames.push(connector.name);
+    }
+
+    if (definitions.length === 0) return null;
+
+    const calls: ToolCallRecord[] = [];
+    return {
+      definitions,
+      connectorNames,
+      calls,
+      execute: async (name, args) => {
+        const target = bound.get(name);
+        if (!target) {
+          return JSON.stringify({ error: `Unknown tool "${name}".` });
+        }
+        const started = Date.now();
+        try {
+          const result = await target.tool.execute(args ?? {}, {
+            credentials: target.credentials,
+            http: this.http,
+          });
+          calls.push({
+            connectorId: target.connector.id,
+            tool: target.tool.name,
+            ok: true,
+          });
+          this.logger.debug(`Tool ${name} ok in ${Date.now() - started}ms`);
+          return clip(JSON.stringify(result ?? { ok: true }));
+        } catch (err) {
+          calls.push({
+            connectorId: target.connector.id,
+            tool: target.tool.name,
+            ok: false,
+          });
+          const message =
+            err instanceof ConnectorRequestError ||
+            err instanceof ToolArgumentError ||
+            err instanceof Error
+              ? err.message
+              : String(err);
+          this.logger.warn(
+            `Tool ${name} failed in ${Date.now() - started}ms: ${message}`,
+          );
+          return JSON.stringify({ error: message });
+        }
+      },
+    };
+  }
+}
+
+function clip(text: string): string {
+  return text.length > MAX_RESULT_CHARS
+    ? `${text.slice(0, MAX_RESULT_CHARS)}...(truncated)`
+    : text;
+}
