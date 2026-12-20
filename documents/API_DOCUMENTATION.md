@@ -510,8 +510,8 @@ Signed-in users only (guests get 403). Amounts are in won.
 ### `GET /api/billing`
 Balance, credit packs, whether payments are set up, and the last 50 credit changes.
 ```json
-{ "balanceWon": 10466, "wonPerUsd": 1885,
-  "packs": [{ "id": "won10000", "priceWon": 10000, "creditWon": 10500 }],
+{ "balanceWon": 10466, "wonPerUsd": 1450,
+  "packs": [{ "id": "won10000", "priceWon": 10000, "creditWon": 10000 }],
   "payments": { "enabled": true, "testMode": true },
   "transactions": [{ "id": "3", "kind": "usage", "amountWon": -17, "balanceAfterWon": 10466,
     "model": "anthropic/claude-sonnet-5.5", "inputTokens": 3120, "outputTokens": 284,

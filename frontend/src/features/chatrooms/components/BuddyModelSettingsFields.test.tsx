@@ -87,8 +87,8 @@ describe('BuddyModelSettingsFields', () => {
       'Server default (Qwen2.5 1.5B)',
       'Qwen2.5 1.5B · 940 MB',
       'Gemma3 4B · 3.1 GB',
-      'Claude Sonnet 5.5 · about ₩17 a reply',
-      'GPT-6 Luna · about ₩0.8 a reply',
+      'Claude Sonnet 5.5 · $2 / $10 per 1M tokens (about ₩17 a reply)',
+      'GPT-6 Luna · $0.1 / $0.5 per 1M tokens (about ₩0.8 a reply)',
     ])
     expect([...select.options].some((o) => o.disabled)).toBe(false)
   })

@@ -33,12 +33,18 @@ const PROVIDER_LABELS: Record<string, string> = {
   google: 'Google',
 }
 
+function formatUsd(n: number) {
+  return `$${Number(n.toFixed(3))}`
+}
+
 function optionLabel(model: ChatModel, wonPerUsd?: number) {
   if (model.tier === 'paid') {
     const price = model.pricePerMillion
     return price && wonPerUsd
-      ? `${model.label} · about ${formatWon(wonPerReply(price, wonPerUsd))} a reply`
-      : model.label
+      ? `${model.label} · ${formatUsd(price.input)} / ${formatUsd(price.output)} per 1M tokens (about ${formatWon(wonPerReply(price, wonPerUsd))} a reply)`
+      : price
+        ? `${model.label} · ${formatUsd(price.input)} / ${formatUsd(price.output)} per 1M tokens`
+        : model.label
   }
   const size = formatSize(model.sizeBytes)
   return size ? `${model.label} · ${size}` : model.label

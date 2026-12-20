@@ -5,8 +5,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 /** Credits are kept in micro-won: 1 won = 1,000,000. */
 export const MICRO = 1_000_000n;
 export const DEFAULT_KRW_PER_USD = 1450;
-/** Covers the payment fee, VAT and exchange-rate moves. */
-export const DEFAULT_CREDIT_MARKUP = 1.3;
+/** Pay as you go at the providers' token prices: no markup by default. */
+export const DEFAULT_CREDIT_MARKUP = 1;
 
 export type UsageCharge = {
   model: string;

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { useMutation } from '@tanstack/react-query'
-import { Coins, Sparkles } from 'lucide-react'
+import { Coins } from 'lucide-react'
 import Button from '../shared/ui/Button'
 import { createCheckoutOrder } from '../api/billing'
 import { useBilling } from '../features/billing/hooks/useBilling'
@@ -62,8 +62,10 @@ export default function CreditsPage() {
             {isLoading ? '…' : isError ? '—' : formatWon(data?.balanceWon ?? 0)}
           </p>
           <p className="mt-2 text-sm text-gray-500">
-            Paid models use credit for each reply, by the tokens they read and write. Free models
-            cost nothing. When credit runs out, buddies answer with the free model.
+            Pay as you go: each paid reply costs exactly the tokens it reads and writes, at the
+            model&apos;s own price with no markup
+            {data ? ` (US$1 = ${formatWon(data.wonPerUsd)})` : ''}. Free models cost nothing. When
+            credit runs out, buddies answer with the free model.
           </p>
         </section>
 
@@ -81,25 +83,12 @@ export default function CreditsPage() {
           ) : null}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {(data?.packs ?? []).map((pack) => {
-              const bonus = pack.creditWon - pack.priceWon
               return (
                 <div
                   key={pack.id}
                   className="rounded-xl border border-gray-200 bg-white p-4 flex flex-col gap-3"
                 >
-                  <div>
-                    <p className="text-lg font-semibold text-gray-900">
-                      {formatWon(pack.creditWon)}
-                    </p>
-                    <p className="text-xs text-gray-500 h-4">
-                      {bonus > 0 ? (
-                        <span className="inline-flex items-center gap-1 text-brand-700">
-                          <Sparkles className="h-3 w-3" aria-hidden="true" />
-                          {formatWon(bonus)} bonus
-                        </span>
-                      ) : null}
-                    </p>
-                  </div>
+                  <p className="text-lg font-semibold text-gray-900">{formatWon(pack.creditWon)}</p>
                   <Button
                     size="sm"
                     disabled={!data?.payments.enabled || checkout.isPending}

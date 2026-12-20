@@ -16,8 +16,8 @@ function prismaMock() {
     creditAccount: {
       findUnique: jest
         .fn()
-        .mockResolvedValue({ balanceMicro: 10_500n * MICRO }),
-      upsert: jest.fn().mockResolvedValue({ balanceMicro: 10_500n * MICRO }),
+        .mockResolvedValue({ balanceMicro: 10_000n * MICRO }),
+      upsert: jest.fn().mockResolvedValue({ balanceMicro: 10_000n * MICRO }),
     },
     creditTransaction: {
       create: jest.fn().mockResolvedValue({}),
@@ -56,7 +56,7 @@ describe('BillingService', () => {
     userId: 7n,
     packId: 'won10000',
     amountKrw: 10_000,
-    creditMicro: 10_500n * MICRO,
+    creditMicro: 10_000n * MICRO,
     status: 'pending',
     paymentKey: null,
     failure: null,
@@ -73,7 +73,7 @@ describe('BillingService', () => {
       data: expect.objectContaining({
         userId: 7n,
         amountKrw: 10_000,
-        creditMicro: 10_500n * MICRO,
+        creditMicro: 10_000n * MICRO,
       }) as unknown,
     });
     await expect(service.createOrder(7n, 'won1')).rejects.toBeInstanceOf(
@@ -98,14 +98,14 @@ describe('BillingService', () => {
     const result = await service.confirm(7n, input);
     expect(result).toEqual({
       status: 'paid',
-      creditWon: 10_500,
-      balanceWon: 10_500,
+      creditWon: 10_000,
+      balanceWon: 10_000,
     });
     expect(toss.confirm).toHaveBeenCalledWith(input);
     expect(prisma.creditTransaction.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         kind: 'purchase',
-        amountMicro: 10_500n * MICRO,
+        amountMicro: 10_000n * MICRO,
         orderId: order.id,
       }) as unknown,
     });
@@ -170,7 +170,12 @@ describe('BillingService', () => {
 });
 
 describe('CreditService', () => {
-  it('charges provider cost times the rate and markup', async () => {
+  it('charges the token price at the exchange rate, with no markup by default', () => {
+    const plain = new CreditService(prismaMock() as never, config({}) as never);
+    expect(plain.wonPerUsd).toBe(1450);
+  });
+
+  it('applies a markup only when one is set', async () => {
     const prisma = prismaMock();
     prisma.creditAccount.upsert.mockResolvedValue({ balanceMicro: -5n });
     const credits = new CreditService(

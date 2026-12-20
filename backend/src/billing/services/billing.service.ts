@@ -20,14 +20,14 @@ export type CreditPack = {
   id: string;
   /** What the buyer pays, in won. */
   priceWon: number;
-  /** Credit added, in won; above the price for bigger packs. */
+  /** Credit added, in won: the same as the price (no bonus, no markup). */
   creditWon: number;
 };
 
 export const CREDIT_PACKS: CreditPack[] = [
   { id: 'won5000', priceWon: 5_000, creditWon: 5_000 },
-  { id: 'won10000', priceWon: 10_000, creditWon: 10_500 },
-  { id: 'won30000', priceWon: 30_000, creditWon: 33_000 },
+  { id: 'won10000', priceWon: 10_000, creditWon: 10_000 },
+  { id: 'won30000', priceWon: 30_000, creditWon: 30_000 },
 ];
 
 export type BillingOverview = {
