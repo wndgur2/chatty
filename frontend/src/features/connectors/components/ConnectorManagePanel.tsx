@@ -6,13 +6,16 @@ import { apiErrorMessage } from '../lib/connectorUi'
 
 export interface ConnectorManagePanelProps {
   connector: Connector
-  /** Sign in again (OAuth) or replace the key; hidden when not possible. */
+  /** How onReconnect renews the connection. */
+  reconnectVia: 'sign-in' | 'key'
+  /** Sign in again (OAuth) or replace the key. */
   onReconnect?: () => void
   onDone: () => void
 }
 
 export default function ConnectorManagePanel({
   connector,
+  reconnectVia,
   onReconnect,
   onDone,
 }: ConnectorManagePanelProps) {
@@ -46,7 +49,7 @@ export default function ConnectorManagePanel({
       <div className="flex justify-end gap-2">
         {onReconnect ? (
           <Button type="button" variant="secondary" size="sm" onClick={onReconnect}>
-            {viaSignIn ? 'Sign in again' : 'Update key'}
+            {reconnectVia === 'sign-in' ? 'Sign in again' : 'Update key'}
           </Button>
         ) : null}
         <Button

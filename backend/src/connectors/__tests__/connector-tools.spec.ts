@@ -866,6 +866,12 @@ const OAUTH_VARIANTS: {
       o.headers?.Authorization === 'Bearer gl' && !o.headers['PRIVATE-TOKEN'],
   },
   {
+    connector: 'linear',
+    credentials: { __auth: 'oauth', api_key: 'lin' },
+    url: 'https://api.linear.app/graphql',
+    auth: (o) => o.headers?.Authorization === 'Bearer lin',
+  },
+  {
     connector: 'figma',
     credentials: { __auth: 'oauth', token: 'fg' },
     url: 'https://api.figma.com/v1/',

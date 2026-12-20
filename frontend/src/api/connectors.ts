@@ -29,9 +29,12 @@ export function startConnectorOAuth({
   connectorId: string
   fields?: Record<string, string>
 }): Promise<{ url: string }> {
-  return apiClient.post(`/connectors/${encodeURIComponent(connectorId)}/oauth/start`, {
-    fields: fields ?? {},
-  })
+  // withCredentials: the response sets the cookie that ties the sign-in to this browser.
+  return apiClient.post(
+    `/connectors/${encodeURIComponent(connectorId)}/oauth/start`,
+    { fields: fields ?? {} },
+    { withCredentials: true },
+  )
 }
 
 export function disconnectConnector(connectorId: string): Promise<{ success: true }> {

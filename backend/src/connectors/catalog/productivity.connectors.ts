@@ -186,7 +186,11 @@ async function linearQuery<T>(
     errors?: { message: string }[];
   }>('https://api.linear.app/graphql', {
     method: 'POST',
-    headers: { Authorization: ctx.credentials.api_key },
+    // Personal API keys go bare; sign-in (OAuth) tokens need Bearer.
+    headers:
+      ctx.credentials.__auth === 'oauth'
+        ? bearer(ctx.credentials.api_key)
+        : { Authorization: ctx.credentials.api_key },
     json: { query, variables },
   });
   if (res.errors?.length)

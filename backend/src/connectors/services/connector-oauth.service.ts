@@ -42,12 +42,21 @@ export type ConnectorAuthType = 'none' | 'oauth' | 'key';
 
 type OAuthState = {
   purpose: typeof STATE_PURPOSE;
+  /** One-time id, so a state can finish only one sign-in. */
+  id: string;
+  /** sha256 of the browser binding stored in an HttpOnly cookie by start(). */
+  binding: string;
   owner: { kind: 'user'; id: string } | { kind: 'guest'; id: string };
   connectorId: string;
   verifier?: string;
   pre: Record<string, string>;
   expiresAt: number;
 };
+
+/** Cookie that ties a sign-in to the browser that started it. */
+export function oauthBindingCookie(connectorId: string): string {
+  return `chatty_oauth_${connectorId}`;
+}
 
 export type OAuthResult =
   | { ok: true; connectorId: string; account: string }
@@ -57,9 +66,20 @@ function base64url(buf: Buffer): string {
   return buf.toString('base64url');
 }
 
+function sha256(value: string): string {
+  return createHash('sha256').update(value).digest('base64url');
+}
+
 @Injectable()
 export class ConnectorOAuthService {
   private readonly logger = new Logger(ConnectorOAuthService.name);
+  /** State ids already used, until they expire (single process). */
+  private readonly usedStates = new Map<string, number>();
+  /** Refreshes in flight, so two replies never spend one refresh token. */
+  private readonly refreshing = new Map<
+    string,
+    Promise<Record<string, string>>
+  >();
   private http: ConnectorHttp = createConnectorHttp();
 
   constructor(
@@ -140,7 +160,7 @@ export class ConnectorOAuthService {
     scope: OwnerScope,
     connectorId: string,
     input: Record<string, unknown> = {},
-  ): { url: string } {
+  ): { url: string; binding: string } {
     const def = findConnector(connectorId);
     if (!def?.oauth || !this.oauthAvailable(def)) {
       throw new BadRequestException(
@@ -163,8 +183,11 @@ export class ConnectorOAuthService {
 
     const client = this.client(oauth);
     const verifier = oauth.pkce ? base64url(randomBytes(32)) : undefined;
+    const binding = base64url(randomBytes(32));
     const state = this.sealState({
       purpose: STATE_PURPOSE,
+      id: base64url(randomBytes(16)),
+      binding: sha256(binding),
       owner:
         scope.kind === 'user'
           ? { kind: 'user', id: scope.userId.toString() }
@@ -214,15 +237,25 @@ export class ConnectorOAuthService {
       );
       params.set('code_challenge_method', 'S256');
     }
-    return { url: url.toString() };
+    return { url: url.toString(), binding };
+  }
+
+  /** Binding cookies are Secure when Chatty is served over https. */
+  secureCookies(): boolean {
+    return (this.config.get<string>('PUBLIC_ORIGIN') ?? '').startsWith(
+      'https://',
+    );
   }
 
   /* ------------------------------------------------------------ callback */
 
-  async handleCallback(query: Record<string, string>): Promise<OAuthResult> {
+  async handleCallback(
+    query: Record<string, string>,
+    cookies: Record<string, string> = {},
+  ): Promise<OAuthResult> {
     let state: OAuthState;
     try {
-      state = this.openState(query.state ?? '');
+      state = this.openState(query.state ?? '', cookies);
     } catch (err) {
       return { ok: false, error: (err as Error).message };
     }
@@ -249,6 +282,7 @@ export class ConnectorOAuthService {
     }
     try {
       if (def.id === 'shopify') this.verifyShopifyHmac(def.oauth, query);
+      this.consume(state);
       const token = await this.exchange(def.oauth, state, {
         grant_type: 'authorization_code',
         code: query.code,
@@ -272,10 +306,11 @@ export class ConnectorOAuthService {
   async handleFragment(
     stateValue: string,
     token: string,
+    cookies: Record<string, string> = {},
   ): Promise<OAuthResult> {
     let state: OAuthState;
     try {
-      state = this.openState(stateValue);
+      state = this.openState(stateValue, cookies);
     } catch (err) {
       return { ok: false, error: (err as Error).message };
     }
@@ -295,6 +330,7 @@ export class ConnectorOAuthService {
       };
     }
     try {
+      this.consume(state);
       return await this.save(def, state, { access_token: token }, {});
     } catch (err) {
       this.logger.warn(
@@ -434,6 +470,25 @@ export class ConnectorOAuthService {
     ) {
       return merged;
     }
+    // Providers that rotate refresh tokens accept each one only once, so two
+    // replies starting together must share a single refresh.
+    const key = `${scope.kind === 'user' ? `u${scope.userId}` : `g${scope.guestSessionId}`}:${def.id}`;
+    const running = this.refreshing.get(key);
+    if (running) return running;
+    const refresh = this.refresh(def, scope, stored, refreshToken).finally(() =>
+      this.refreshing.delete(key),
+    );
+    this.refreshing.set(key, refresh);
+    return refresh;
+  }
+
+  private async refresh(
+    def: ConnectorDefinition,
+    scope: OwnerScope,
+    stored: Record<string, string>,
+    refreshToken: string,
+  ): Promise<Record<string, string>> {
+    if (!def.oauth) return stored;
     const token = await this.exchange(
       def.oauth,
       { pre: { shop: stored.shop ?? '' } },
@@ -446,11 +501,14 @@ export class ConnectorOAuthService {
     this.applyExpiry(next, token);
     if (!next[OAUTH_META.refreshToken])
       next[OAUTH_META.refreshToken] = refreshToken;
-    await this.repository.upsertConnection(
-      scope,
-      def.id,
-      this.crypto.encrypt(next),
-    );
+    // Do not bring back a connection the user removed meanwhile.
+    if (await this.repository.findConnection(scope, def.id)) {
+      await this.repository.upsertConnection(
+        scope,
+        def.id,
+        this.crypto.encrypt(next),
+      );
+    }
     return { ...this.serverValues(def), ...next };
   }
 
@@ -461,7 +519,56 @@ export class ConnectorOAuthService {
     return Buffer.from(sealed, 'utf8').toString('base64url');
   }
 
-  private openState(value: string): OAuthState {
+  /**
+   * Opens a state for finishing a sign-in: it must be sealed by us, fresh,
+   * unused, and come back to the same browser that started it (the binding
+   * cookie). Without the cookie check, anyone could send a victim their own
+   * sign-in link and receive the victim's account token.
+   */
+  private openState(
+    value: string,
+    cookies: Record<string, string>,
+  ): OAuthState {
+    const state = this.decodeState(value);
+    const cookie = cookies[oauthBindingCookie(state.connectorId)] ?? '';
+    const expected = Buffer.from(state.binding ?? '', 'utf8');
+    const actual = Buffer.from(sha256(cookie), 'utf8');
+    if (
+      !cookie ||
+      expected.length !== actual.length ||
+      !timingSafeEqual(expected, actual)
+    ) {
+      throw new Error(
+        'This sign-in was started in another browser. Please start again from Chatty.',
+      );
+    }
+    if (this.usedStates.has(state.id)) {
+      throw new Error(
+        'This sign-in link was already used. Please start again.',
+      );
+    }
+    return state;
+  }
+
+  /** Marks a state used once it is about to grant access. */
+  private consume(state: OAuthState) {
+    this.pruneUsedStates();
+    if (this.usedStates.has(state.id)) {
+      throw new Error(
+        'This sign-in link was already used. Please start again.',
+      );
+    }
+    this.usedStates.set(state.id, state.expiresAt);
+  }
+
+  private pruneUsedStates() {
+    const now = Date.now();
+    for (const [id, expiresAt] of this.usedStates) {
+      if (expiresAt < now) this.usedStates.delete(id);
+    }
+  }
+
+  private decodeState(value: string): OAuthState {
     let state: OAuthState;
     try {
       const sealed = Buffer.from(value, 'base64url').toString('utf8');

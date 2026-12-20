@@ -4,6 +4,7 @@ import type { ConnectorHttp } from '../http/connector-http';
 import type { ConnectorsRepository } from '../repositories/connectors.repository';
 import { ConnectorCryptoService } from '../services/connector-crypto.service';
 import {
+  oauthBindingCookie,
   ConnectorOAuthService,
   OAUTH_META,
 } from '../services/connector-oauth.service';
@@ -34,6 +35,7 @@ const BASE_ENV: Record<string, string> = {
 function setup(env: Record<string, string> = BASE_ENV) {
   const repository = {
     upsertConnection: jest.fn().mockResolvedValue({ updatedAt: new Date() }),
+    findConnection: jest.fn().mockResolvedValue({ id: 1n }),
   };
   const request = jest.fn();
   const service = new ConnectorOAuthService(
@@ -56,6 +58,20 @@ function savedCredentials(repository: { upsertConnection: jest.Mock }) {
 
 function stateOf(url: string): string {
   return new URL(url).searchParams.get('state')!;
+}
+
+/** Starts a sign-in the way the browser does: state plus binding cookie. */
+function begin(
+  service: ConnectorOAuthService,
+  connectorId: string,
+  fields: Record<string, string> = {},
+) {
+  const { url, binding } = service.start(scope, connectorId, fields);
+  return {
+    url,
+    state: stateOf(url),
+    cookies: { [oauthBindingCookie(connectorId)]: binding },
+  };
 }
 
 describe('ConnectorOAuthService', () => {
@@ -117,7 +133,7 @@ describe('ConnectorOAuthService', () => {
 
   it('exchanges the code and stores the token with the account name', async () => {
     const { service, repository, request } = setup();
-    const state = stateOf(service.start(scope, 'github').url);
+    const { state, cookies } = begin(service, 'github');
     request.mockImplementation((url: string) =>
       Promise.resolve(
         url.includes('access_token')
@@ -126,7 +142,7 @@ describe('ConnectorOAuthService', () => {
       ),
     );
 
-    const result = await service.handleCallback({ code: 'c1', state });
+    const result = await service.handleCallback({ code: 'c1', state }, cookies);
 
     expect(result).toEqual({
       ok: true,
@@ -157,7 +173,7 @@ describe('ConnectorOAuthService', () => {
 
   it('sends the PKCE verifier and keeps refresh data', async () => {
     const { service, repository, request } = setup();
-    const state = stateOf(service.start(scope, 'gitlab').url);
+    const { state, cookies } = begin(service, 'gitlab');
     request.mockImplementation((url: string) =>
       Promise.resolve(
         url.includes('/oauth/token')
@@ -166,7 +182,7 @@ describe('ConnectorOAuthService', () => {
       ),
     );
 
-    await service.handleCallback({ code: 'c2', state });
+    await service.handleCallback({ code: 'c2', state }, cookies);
 
     const form = (
       request.mock.calls[0] as [string, { form: Record<string, string> }]
@@ -179,7 +195,7 @@ describe('ConnectorOAuthService', () => {
 
   it('finds the Atlassian site behind the token', async () => {
     const { service, repository, request } = setup();
-    const state = stateOf(service.start(scope, 'jira').url);
+    const { state, cookies } = begin(service, 'jira');
     request.mockImplementation((url: string) =>
       Promise.resolve(
         url.includes('accessible-resources')
@@ -195,7 +211,7 @@ describe('ConnectorOAuthService', () => {
       ),
     );
 
-    const result = await service.handleCallback({ code: 'c', state });
+    const result = await service.handleCallback({ code: 'c', state }, cookies);
 
     expect(result).toMatchObject({ ok: true, account: 'acme.atlassian.net' });
     expect(savedCredentials(repository)).toMatchObject({
@@ -207,12 +223,15 @@ describe('ConnectorOAuthService', () => {
 
   it('reports a denied sign-in without saving', async () => {
     const { service, repository } = setup();
-    const state = stateOf(service.start(scope, 'github').url);
+    const { state, cookies } = begin(service, 'github');
 
-    const result = await service.handleCallback({
-      error: 'access_denied',
-      state,
-    });
+    const result = await service.handleCallback(
+      {
+        error: 'access_denied',
+        state,
+      },
+      cookies,
+    );
 
     expect(result).toEqual({
       ok: false,
@@ -224,34 +243,64 @@ describe('ConnectorOAuthService', () => {
 
   it('rejects a forged or tampered state', async () => {
     const { service, repository } = setup();
-    const state = stateOf(service.start(scope, 'github').url);
+    const { state, cookies } = begin(service, 'github');
     const tampered = `${state.slice(0, -4)}AAAA`;
 
     await expect(
-      service.handleCallback({ code: 'x', state: tampered }),
+      service.handleCallback({ code: 'x', state: tampered }, cookies),
     ).resolves.toMatchObject({ ok: false });
     await expect(
-      service.handleCallback({ code: 'x', state: 'nope' }),
+      service.handleCallback({ code: 'x', state: 'nope' }, cookies),
     ).resolves.toMatchObject({ ok: false });
     // Encrypted credentials are not accepted as a state either.
     const creds = Buffer.from(crypto.encrypt({ token: 'x' })).toString(
       'base64url',
     );
     await expect(
-      service.handleCallback({ code: 'x', state: creds }),
+      service.handleCallback({ code: 'x', state: creds }, cookies),
     ).resolves.toMatchObject({ ok: false });
     expect(repository.upsertConnection).not.toHaveBeenCalled();
+  });
+
+  it('only finishes a sign-in in the browser that started it, once', async () => {
+    const { service, repository, request } = setup();
+    const { state, cookies } = begin(service, 'github');
+    request
+      .mockResolvedValueOnce({ access_token: 'gho_1' })
+      .mockResolvedValueOnce({ login: 'octocat' });
+
+    // A victim opening the attacker's link has no (or another) binding cookie.
+    for (const jar of [{}, { [oauthBindingCookie('github')]: 'other' }]) {
+      await expect(
+        service.handleCallback({ code: 'x', state }, jar),
+      ).resolves.toMatchObject({
+        ok: false,
+        error: expect.stringContaining('another browser') as unknown as string,
+      });
+    }
+    expect(request).not.toHaveBeenCalled();
+
+    await expect(
+      service.handleCallback({ code: 'x', state }, cookies),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(
+      service.handleCallback({ code: 'x', state }, cookies),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: expect.stringContaining('already used') as unknown as string,
+    });
+    expect(repository.upsertConnection).toHaveBeenCalledTimes(1);
   });
 
   it('rejects an expired state', async () => {
     const { service } = setup();
     const now = Date.now();
     const spy = jest.spyOn(Date, 'now').mockReturnValue(now);
-    const state = stateOf(service.start(scope, 'github').url);
+    const { state, cookies } = begin(service, 'github');
     spy.mockReturnValue(now + 11 * 60 * 1000);
 
     await expect(
-      service.handleCallback({ code: 'x', state }),
+      service.handleCallback({ code: 'x', state }, cookies),
     ).resolves.toMatchObject({
       ok: false,
       error: expect.stringContaining('too long') as unknown as string,
@@ -261,9 +310,7 @@ describe('ConnectorOAuthService', () => {
 
   it('checks the Shopify signature', async () => {
     const { service, repository, request } = setup();
-    const state = stateOf(
-      service.start(scope, 'shopify', { shop: 'acme' }).url,
-    );
+    const { state, cookies } = begin(service, 'shopify', { shop: 'acme' });
     request.mockResolvedValue({ access_token: 'shpat_1' });
     const query = {
       code: 'c',
@@ -283,7 +330,7 @@ describe('ConnectorOAuthService', () => {
       service.handleCallback({ ...query, hmac: '0'.repeat(64) }),
     ).resolves.toMatchObject({ ok: false });
     await expect(
-      service.handleCallback({ ...query, hmac }),
+      service.handleCallback({ ...query, hmac }, cookies),
     ).resolves.toMatchObject({ ok: true, account: 'acme.myshopify.com' });
     expect(savedCredentials(repository)).toMatchObject({
       shop: 'acme.myshopify.com',
@@ -293,16 +340,18 @@ describe('ConnectorOAuthService', () => {
 
   it('stores a token from the URL fragment flow', async () => {
     const { service, repository, request } = setup();
-    const url = new URL(service.start(scope, 'trello').url);
+    const started = begin(service, 'trello');
+    const { cookies } = started;
+    const url = new URL(started.url);
     const state = new URL(url.searchParams.get('return_url')!).searchParams.get(
       'state',
     )!;
     request.mockResolvedValue({ username: 'taco' });
 
-    await expect(service.handleFragment(state, 'short')).resolves.toMatchObject(
-      { ok: false },
-    );
-    const result = await service.handleFragment(state, 'a'.repeat(64));
+    await expect(
+      service.handleFragment(state, 'short', cookies),
+    ).resolves.toMatchObject({ ok: false });
+    const result = await service.handleFragment(state, 'a'.repeat(64), cookies);
 
     expect(result).toEqual({
       ok: true,
@@ -344,6 +393,41 @@ describe('ConnectorOAuthService', () => {
       refresh_token: 'old-r',
     });
     expect(savedCredentials(repository)[OAUTH_META.refreshToken]).toBe('new-r');
+  });
+
+  it('shares one refresh between concurrent replies', async () => {
+    const { service, request } = setup();
+    request.mockResolvedValue({ access_token: 'new-a', expires_in: 3600 });
+    const stored = {
+      token: 'old-a',
+      [OAUTH_META.auth]: 'oauth',
+      [OAUTH_META.refreshToken]: 'old-r',
+      [OAUTH_META.expiresAt]: String(Date.now() + 30_000),
+    };
+    const def = findConnector('gitlab')!;
+
+    const [a, b] = await Promise.all([
+      service.prepareCredentials(def, scope, stored),
+      service.prepareCredentials(def, scope, stored),
+    ]);
+
+    expect(request).toHaveBeenCalledTimes(1);
+    expect([a.token, b.token]).toEqual(['new-a', 'new-a']);
+  });
+
+  it('does not bring back a connection removed during a refresh', async () => {
+    const { service, repository, request } = setup();
+    repository.findConnection.mockResolvedValue(null);
+    request.mockResolvedValue({ access_token: 'new-a', expires_in: 3600 });
+
+    await service.prepareCredentials(findConnector('gitlab')!, scope, {
+      token: 'old-a',
+      [OAUTH_META.auth]: 'oauth',
+      [OAUTH_META.refreshToken]: 'old-r',
+      [OAUTH_META.expiresAt]: String(Date.now() + 30_000),
+    });
+
+    expect(repository.upsertConnection).not.toHaveBeenCalled();
   });
 
   it('leaves a fresh token alone and merges server keys', async () => {

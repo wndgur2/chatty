@@ -303,4 +303,19 @@ describe('ChatroomConnectorsModal', () => {
     const slack = screen.getByText('Slack').closest('li')!
     expect(within(slack).getByRole('button', { name: 'Reconnect' })).toBeTruthy()
   })
+
+  it('lets an app that lost its connection be turned off in this chat', async () => {
+    const user = userEvent.setup()
+    api.getChatroomConnectors.mockResolvedValue({
+      connectors: [{ connectorId: 'github', name: 'GitHub', allowWrite: true, ready: false }],
+    })
+    renderModal()
+
+    expect(await screen.findByText(/On in this chat, but not connected/)).toBeTruthy()
+    await user.click(screen.getByLabelText('Use GitHub'))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(api.updateChatroomConnectors).toHaveBeenCalled())
+    expect(api.updateChatroomConnectors.mock.calls[0][0].connectors).toEqual([])
+  })
 })

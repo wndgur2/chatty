@@ -1,5 +1,14 @@
-import { Body, Controller, Get, Param, Post, Query, Res } from '@nestjs/common';
-import type { Response } from 'express';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Query,
+  Req,
+  Res,
+} from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { randomBytes } from 'node:crypto';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { Public } from '../../auth/decorators/public.decorator';
@@ -8,11 +17,31 @@ import { ownerScopeFromPrincipal } from '../../auth/utils/owner-scope.util';
 import { OAuthFragmentDto, StartOAuthDto } from '../dto/start-oauth.dto';
 import {
   ConnectorOAuthService,
+  oauthBindingCookie,
   type OAuthResult,
 } from '../services/connector-oauth.service';
 import { findConnector } from '../services/connector-registry';
 
 const MESSAGE_SOURCE = 'chatty-connector';
+const COOKIE_PATH = '/api/connectors/oauth';
+const BINDING_TTL_MS = 10 * 60 * 1000;
+
+/** Reads cookies without a parser middleware. */
+function readCookies(req: Request): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const part of (req.headers.cookie ?? '').split(';')) {
+    const i = part.indexOf('=');
+    if (i <= 0) continue;
+    const key = part.slice(0, i).trim();
+    if (!key.startsWith('chatty_oauth_')) continue;
+    try {
+      out[key] = decodeURIComponent(part.slice(i + 1).trim());
+    } catch {
+      // ignore a malformed value
+    }
+  }
+  return out;
+}
 
 function escapeHtml(value: string): string {
   return value.replace(
@@ -65,22 +94,37 @@ export class ConnectorOAuthController {
     @CurrentUser() user: AuthPrincipal,
     @Param('connectorId') connectorId: string,
     @Body() dto: StartOAuthDto,
-  ) {
-    return this.oauth.start(
+    @Res({ passthrough: true }) res: Response,
+  ): { url: string } {
+    const { url, binding } = this.oauth.start(
       ownerScopeFromPrincipal(user),
       connectorId,
       dto.fields ?? {},
     );
+    // Ties the sign-in to this browser; the callback refuses any other.
+    res.cookie(oauthBindingCookie(connectorId), binding, {
+      httpOnly: true,
+      secure: this.oauth.secureCookies(),
+      sameSite: 'lax',
+      path: COOKIE_PATH,
+      maxAge: BINDING_TTL_MS,
+    });
+    return { url };
   }
 
   @Public()
   @Get('oauth/callback')
-  async callback(@Query() query: Record<string, string>, @Res() res: Response) {
+  async callback(
+    @Query() query: Record<string, string>,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
     const flat: Record<string, string> = {};
     for (const [key, value] of Object.entries(query)) {
       if (typeof value === 'string') flat[key] = value;
     }
-    const result = await this.oauth.handleCallback(flat);
+    const result = await this.oauth.handleCallback(flat, readCookies(req));
+    this.clearBinding(res, result);
     this.resultPage(res, result);
   }
 
@@ -103,7 +147,13 @@ export class ConnectorOAuthController {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ state: state, token: hash.get('token') || '' })
-  }).then(function (r) { return r.json(); }).catch(function () {
+  }).then(function (r) {
+    return r.json().then(function (body) {
+      if (r.ok) return body;
+      var msg = body && body.message;
+      return { ok: false, error: (Array.isArray(msg) ? msg[0] : msg) || 'Sign-in did not finish.' };
+    });
+  }).catch(function () {
     return { ok: false, error: 'Could not reach Chatty.' };
   }).then(function (result) { ${this.finishScript('result')} });
 })();`,
@@ -112,8 +162,26 @@ export class ConnectorOAuthController {
 
   @Public()
   @Post('oauth/fragment')
-  fragment(@Body() dto: OAuthFragmentDto): Promise<OAuthResult> {
-    return this.oauth.handleFragment(dto.state, dto.token);
+  async fragment(
+    @Body() dto: OAuthFragmentDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<OAuthResult> {
+    const result = await this.oauth.handleFragment(
+      dto.state,
+      dto.token,
+      readCookies(req),
+    );
+    this.clearBinding(res, result);
+    return result;
+  }
+
+  private clearBinding(res: Response, result: OAuthResult) {
+    if (result.connectorId) {
+      res.clearCookie(oauthBindingCookie(result.connectorId), {
+        path: COOKIE_PATH,
+      });
+    }
   }
 
   private resultPage(res: Response, result: OAuthResult) {

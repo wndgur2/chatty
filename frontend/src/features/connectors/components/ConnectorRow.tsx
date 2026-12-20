@@ -82,14 +82,28 @@ export default function ConnectorRow({
   locked = false,
 }: ConnectorRowProps) {
   const [showKeyForm, setShowKeyForm] = useState(false)
+  const [showPreForm, setShowPreForm] = useState(false)
+  const toggle = () => {
+    if (expanded) {
+      setShowKeyForm(false)
+      setShowPreForm(false)
+    }
+    onToggleExpanded()
+  }
+  // Self-hosted servers (e.g. GitLab with base_url) cannot use the cloud sign-in.
+  const keyAlternative =
+    connector.authType === 'oauth' && connector.authFields.some((f) => f.key === 'base_url')
+  // No account needed, but the user may still add their own (optional) key.
+  const optionalKey = connector.authType === 'none' && connector.authFields.length > 0
   const needsConnection = connector.authType !== 'none'
   const usable = !needsConnection || (connector.connected && !connector.needsReconnect)
+  const stranded = enabled && !usable
   const signInDirect = connector.authType === 'oauth' && connector.preFields.length === 0
   const connectedOk = connector.connected && !connector.needsReconnect
 
   const handleConnect = () => {
     if (signInDirect) onSignIn(connector)
-    else onToggleExpanded()
+    else toggle()
   }
 
   return (
@@ -117,7 +131,7 @@ export default function ConnectorRow({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {needsConnection && connector.connected ? (
+          {(needsConnection && connector.connected) || optionalKey ? (
             <Button
               type="button"
               variant="ghost"
@@ -125,12 +139,20 @@ export default function ConnectorRow({
               className="h-8 w-8 px-0"
               aria-label={`Manage ${connector.name}`}
               aria-expanded={expanded}
-              onClick={onToggleExpanded}
+              onClick={toggle}
             >
               <Settings2 className="h-4 w-4" />
             </Button>
           ) : null}
 
+          {stranded ? (
+            <Switch
+              checked
+              disabled={locked}
+              label={`Use ${connector.name}`}
+              onChange={onEnabledChange}
+            />
+          ) : null}
           {usable ? (
             <Switch
               checked={enabled}
@@ -161,6 +183,25 @@ export default function ConnectorRow({
         </div>
       </div>
 
+      {stranded ? (
+        <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          On in this chat, but not connected. Connect it, or turn it off.
+        </p>
+      ) : null}
+
+      {keyAlternative && !connector.connected && !expanded ? (
+        <button
+          type="button"
+          className="mt-1 ml-[52px] text-xs text-gray-500 hover:text-gray-700 hover:underline"
+          onClick={() => {
+            setShowKeyForm(true)
+            onToggleExpanded()
+          }}
+        >
+          Self-hosted? Use an access token instead
+        </button>
+      ) : null}
+
       {notice ? (
         <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700" role="alert">
           {notice}
@@ -184,35 +225,43 @@ export default function ConnectorRow({
 
       {expanded ? (
         <div className="mt-3 border-t pt-3" style={{ borderColor: 'var(--border-color)' }}>
-          {connector.connected && !showKeyForm ? (
+          {connector.connected && !showKeyForm && !showPreForm ? (
             <ConnectorManagePanel
               connector={connector}
-              onReconnect={
-                connector.authType === 'oauth'
-                  ? () => onSignIn(connector)
-                  : connector.authType === 'key'
-                    ? () => setShowKeyForm(true)
-                    : undefined
+              reconnectVia={
+                connector.authType === 'oauth' && connector.connectedVia !== 'key'
+                  ? 'sign-in'
+                  : 'key'
               }
-              onDone={onToggleExpanded}
+              onReconnect={() => {
+                if (connector.authType !== 'oauth' || connector.connectedVia === 'key') {
+                  setShowKeyForm(true)
+                } else if (
+                  connector.preFields.every((f) => f.optional || connector.values[f.key])
+                ) {
+                  onSignIn(connector)
+                } else {
+                  // e.g. a Shopify store that can no longer be read: ask again.
+                  setShowPreForm(true)
+                }
+              }}
+              onDone={toggle}
             />
-          ) : connector.authType === 'oauth' ? (
+          ) : connector.authType === 'oauth' && !showKeyForm ? (
             <ConnectorCredentialsForm
               connector={connector}
               credentialsEnabled={credentialsEnabled}
               mode="pre-sign-in"
               onSignIn={(fields) => onSignIn(connector, fields)}
-              onDone={onToggleExpanded}
+              onDone={toggle}
             />
           ) : (
             <ConnectorCredentialsForm
               connector={connector}
               credentialsEnabled={credentialsEnabled}
               mode="key"
-              onDone={() => {
-                setShowKeyForm(false)
-                onToggleExpanded()
-              }}
+              optional={optionalKey}
+              onDone={toggle}
             />
           )}
         </div>

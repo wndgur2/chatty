@@ -8,7 +8,8 @@ import {
 } from '../shared/lib/auth'
 import { notifySessionExpired } from '../shared/lib/sessionExpired'
 
-const useDevProxy = import.meta.env.DEV && (import.meta.env.VITE_DEV_PROXY_TARGET?.trim()?.length ?? 0) > 0
+const useDevProxy =
+  import.meta.env.DEV && (import.meta.env.VITE_DEV_PROXY_TARGET?.trim()?.length ?? 0) > 0
 const apiOrigin = import.meta.env.VITE_API_URL?.trim()
 const baseURL = useDevProxy ? '/api' : `${apiOrigin}/api`
 const DEV_API_DELAY_MS = 1500

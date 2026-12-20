@@ -11,6 +11,8 @@ export interface ConnectorCredentialsFormProps {
   credentialsEnabled: boolean
   /** key: paste an API key; pre-sign-in: details asked before the sign-in page. */
   mode: 'key' | 'pre-sign-in'
+  /** The key is optional: the app already works without one. */
+  optional?: boolean
   onSignIn?: (fields: Record<string, string>) => void
   onDone: () => void
 }
@@ -19,6 +21,7 @@ export default function ConnectorCredentialsForm({
   connector,
   credentialsEnabled,
   mode,
+  optional = false,
   onSignIn,
   onDone,
 }: ConnectorCredentialsFormProps) {
@@ -63,8 +66,9 @@ export default function ConnectorCredentialsForm({
     >
       {mode === 'key' ? (
         <p className="text-xs text-gray-600">
-          {connector.name} does not offer sign-in for apps like Chatty. Create a key in your{' '}
-          {connector.name} account and paste it here.{' '}
+          {optional
+            ? `${connector.name} works without a key. Add your own for higher limits.`
+            : `Paste an API key or access token from your ${connector.name} account.`}{' '}
           <a
             href={connector.docsUrl}
             target="_blank"
