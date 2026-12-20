@@ -433,3 +433,12 @@ Triggers a test push for the **owner** of the given chatroom (member or guest), 
   ```
 
 `messageId` is emitted as a **number** from the gateway (see `messages.gateway.ts`).
+
+## Google sign-in
+
+### `GET /api/auth/config` (public)
+`{ "googleClientId": "….apps.googleusercontent.com" | null, "usernameLogin": false }`. The sign-in dialog shows Google when `googleClientId` is set and the username form only when `usernameLogin` is true.
+
+### `POST /api/auth/google` (public)
+Body `{ "credential": "<Google ID token>" }`. Verifies the token for this app's client id and returns `{ accessToken, user }` like `POST /api/auth/login`. 401 when Google does not vouch for the token. `POST /api/auth/login` answers 403 "Sign in with Google." when username sign-in is off or the username belongs to a Google account.
+

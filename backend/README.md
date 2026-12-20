@@ -89,6 +89,12 @@ Shared branching, commits, and PR conventions: [`.cursor/skills/git/SKILL.md`](.
    npm run start:prod   # production (compiled dist)
    ```
 
+## Sign-in
+
+- **Google** (production): set `GOOGLE_CLIENT_ID` to a Google OAuth client of type *Web application* on the owner's Google Cloud project, with the site's origin (e.g. `https://chatty.sam-lee.cloud`) under *Authorized JavaScript origins*. The browser gets an ID token from Google Sign-In and `POST /api/auth/google` verifies it on the server (signature, expiry, issuer, audience). Each account is tied to its Google id; a new Google user gets a new account and never an existing username.
+- **Username only** (local development, PR previews): on while `GOOGLE_CLIENT_ID` is empty, or with `AUTH_USERNAME_LOGIN=true`. It cannot open an account tied to Google. Google does not accept wildcard origins, so previews (`pr-<n>.chatty…sslip.io`) keep username sign-in on their own preview database.
+- Guests keep working, and a guest's chats move into the account on sign-in either way.
+
 ## WebSocket streaming
 
 Implementation: `src/messages/gateways/messages.gateway.ts`. Event names and payload shapes (including cumulative `ai_message_chunk` semantics and JWT behavior at the gateway) are documented in [`../documents/API_DOCUMENTATION.md`](../documents/API_DOCUMENTATION.md).

@@ -65,6 +65,16 @@ export interface LoginRequest {
   username: string
 }
 
+/** Sign in with the ID token Google Sign-In returned. */
+export interface GoogleLoginRequest {
+  credential: string
+}
+
+export interface AuthConfig {
+  googleClientId: string | null
+  usernameLogin: boolean
+}
+
 export interface LoginResponse {
   accessToken: string
   user: User
