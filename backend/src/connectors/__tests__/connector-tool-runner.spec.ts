@@ -1,6 +1,7 @@
 import type { ConfigService } from '@nestjs/config';
 import type { ConnectorsRepository } from '../repositories/connectors.repository';
 import { ConnectorCryptoService } from '../services/connector-crypto.service';
+import { ConnectorOAuthService } from '../services/connector-oauth.service';
 import { ConnectorToolRunnerService } from '../services/connector-tool-runner.service';
 
 const crypto = new ConnectorCryptoService({
@@ -24,9 +25,15 @@ function setup(
       })),
     ),
   };
+  const oauth = new ConnectorOAuthService(
+    { get: () => undefined } as unknown as ConfigService,
+    crypto,
+    repository as unknown as ConnectorsRepository,
+  );
   const runner = new ConnectorToolRunnerService(
     repository as unknown as ConnectorsRepository,
     crypto,
+    oauth,
   );
   return { runner, repository };
 }
@@ -100,7 +107,33 @@ describe('ConnectorToolRunnerService', () => {
       error: '"from" must be a 3-letter currency code.',
     });
     expect(toolkit.calls).toEqual([
-      { connectorId: 'exchange_rates', tool: 'convert', ok: false },
+      { id: '1', connectorId: 'exchange_rates', tool: 'convert', ok: false },
+    ]);
+  });
+
+  it('reports each call start and finish for the live UI', async () => {
+    const { runner } = setup([
+      { connectorId: 'exchange_rates', allowWrite: false },
+    ]);
+    const toolkit = (await runner.buildForChatroom(1))!;
+    const events: unknown[] = [];
+
+    await toolkit.execute(
+      'exchange_rates__convert',
+      { amount: 1, from: 'US', to: 'KRW' },
+      (e) => events.push(e),
+    );
+
+    expect(events).toEqual([
+      {
+        id: '1',
+        connectorId: 'exchange_rates',
+        connectorName: 'Exchange Rates',
+        title: 'Convert',
+        access: 'read',
+        status: 'running',
+      },
+      expect.objectContaining({ id: '1', status: 'failed' }),
     ]);
   });
 

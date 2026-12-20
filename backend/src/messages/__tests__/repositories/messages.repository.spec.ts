@@ -38,6 +38,7 @@ describe('MessagesRepository', () => {
       orderBy: { createdAt: 'desc' },
       take: 20,
       skip: 5,
+      include: { aiMessageMetadata: { select: { triggerContext: true } } },
     });
   });
 

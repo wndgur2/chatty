@@ -605,7 +605,8 @@ export const intercomConnector = defineConnector({
 
 function mailchimp(ctx: ToolExecutionContext) {
   const key = ctx.credentials.api_key ?? '';
-  const dc = key.split('-').pop() ?? '';
+  // Signed-in connections store the data center separately; API keys end with it.
+  const dc = ctx.credentials.dc || (key.split('-').pop() ?? '');
   if (!/^[a-z]+\d+$/.test(dc))
     throw new Error(
       'Mailchimp API key must end with the data center, e.g. -us21.',
@@ -721,6 +722,28 @@ export const mailchimpConnector = defineConnector({
 
 const PIPEDRIVE_API = 'https://api.pipedrive.com/v1';
 
+/** API keys go in the query; signed-in tokens use the company's own domain. */
+function pipedrive(ctx: ToolExecutionContext) {
+  if (ctx.credentials.__auth === 'oauth') {
+    const domain = new URL(ctx.credentials.api_domain ?? '');
+    if (
+      domain.protocol !== 'https:' ||
+      !domain.hostname.endsWith('.pipedrive.com')
+    )
+      throw new Error('Pipedrive sign-in has an unexpected domain.');
+    return {
+      base: `${domain.origin}/api/v1`,
+      query: {} as Record<string, string>,
+      headers: bearer(ctx.credentials.api_token),
+    };
+  }
+  return {
+    base: PIPEDRIVE_API,
+    query: { api_token: ctx.credentials.api_token },
+    headers: {} as Record<string, string>,
+  };
+}
+
 export const pipedriveConnector = defineConnector({
   id: 'pipedrive',
   name: 'Pipedrive',
@@ -748,9 +771,10 @@ export const pipedriveConnector = defineConnector({
                 expected_close_date: string | null;
               }[]
             | null;
-        }>(`${PIPEDRIVE_API}/deals`, {
+        }>(`${pipedrive(ctx).base}/deals`, {
+          headers: pipedrive(ctx).headers,
           query: {
-            api_token: ctx.credentials.api_token,
+            ...pipedrive(ctx).query,
             status: 'open',
             limit: limitArg(args, 10, 100),
           },
@@ -785,9 +809,10 @@ export const pipedriveConnector = defineConnector({
               };
             }[];
           };
-        }>(`${PIPEDRIVE_API}/persons/search`, {
+        }>(`${pipedrive(ctx).base}/persons/search`, {
+          headers: pipedrive(ctx).headers,
           query: {
-            api_token: ctx.credentials.api_token,
+            ...pipedrive(ctx).query,
             term: requireString(args, 'query'),
             limit: limitArg(args, 10, 50),
           },
@@ -815,10 +840,11 @@ export const pipedriveConnector = defineConnector({
       ),
       async execute(args, ctx) {
         const res = await ctx.http.request<{ data: { id: number } }>(
-          `${PIPEDRIVE_API}/deals`,
+          `${pipedrive(ctx).base}/deals`,
           {
             method: 'POST',
-            query: { api_token: ctx.credentials.api_token },
+            headers: pipedrive(ctx).headers,
+            query: pipedrive(ctx).query,
             json: {
               title: requireString(args, 'title'),
               value: optionalNumber(args, 'value'),

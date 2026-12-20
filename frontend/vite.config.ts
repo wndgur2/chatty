@@ -61,6 +61,8 @@ export default defineConfig(({ mode }) => {
           mode: 'development',
           cleanupOutdatedCaches: true,
           navigateFallback: '/index.html',
+          // API pages (e.g. the connector sign-in callback) must reach the server.
+          navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.(?:googleapis|gstatic)\.com\/.*/i,

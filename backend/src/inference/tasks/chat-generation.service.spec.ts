@@ -144,6 +144,28 @@ describe('ChatGenerationService', () => {
       expect(onChunk).toHaveBeenLastCalledWith('Sunny, 20C');
     });
 
+    it('adds the reminder after each tool result', async () => {
+      streamMock
+        .mockReturnValueOnce(
+          mockStream([
+            { delta: '', toolCalls: [{ name: 'wiki__search', arguments: {} }] },
+          ]),
+        )
+        .mockReturnValueOnce(mockStream([{ delta: '답' }]));
+      const execute = jest.fn().mockResolvedValue('{"top":"x"}');
+
+      await service.generate([], 'sys', undefined, {
+        tools: { definitions, execute },
+        toolResultReminder: 'Reply in Korean.',
+      });
+
+      expect(streamMock.mock.calls[1][0].messages.at(-1)).toEqual({
+        role: 'tool',
+        toolName: 'wiki__search',
+        content: '{"top":"x"}\n\n(Reply in Korean.)',
+      });
+    });
+
     it('withholds tools after the round limit so the model must answer', async () => {
       const call = {
         delta: '',

@@ -521,9 +521,10 @@ export const googleMapsConnector = defineConnector({
 /* ------------------------------------------------------------------ Figma */
 
 const FIGMA_API = 'https://api.figma.com/v1';
-const figmaHeaders = (ctx: ToolExecutionContext) => ({
-  'X-Figma-Token': ctx.credentials.token,
-});
+const figmaHeaders = (ctx: ToolExecutionContext): Record<string, string> =>
+  ctx.credentials.__auth === 'oauth'
+    ? bearer(ctx.credentials.token)
+    : { 'X-Figma-Token': ctx.credentials.token };
 
 function figmaFileKey(value: string): string {
   const match = value.match(

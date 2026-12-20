@@ -32,8 +32,12 @@ describe('Composer', () => {
       />,
     )
 
-    fireEvent.change(screen.getByPlaceholderText('Message Chatty...'), { target: { value: 'new value' } })
-    fireEvent.submit(screen.getByRole('button', { name: 'Send message' }).closest('form') as HTMLFormElement)
+    fireEvent.change(screen.getByPlaceholderText('Message Chatty...'), {
+      target: { value: 'new value' },
+    })
+    fireEvent.submit(
+      screen.getByRole('button', { name: 'Send message' }).closest('form') as HTMLFormElement,
+    )
 
     expect(handleInputChange).toHaveBeenCalledWith('new value')
     expect(handleSubmit).toHaveBeenCalledTimes(1)

@@ -13,6 +13,19 @@ export interface Message {
   sender: 'user' | 'ai'
   content: string
   createdAt: string // ISO 8601 Date string
+  /** Connector tools the AI used for this reply. */
+  toolCalls?: ToolCall[]
+}
+
+/** One connector tool call, live or saved with a reply. */
+export interface ToolCall {
+  id: string
+  connectorId: string
+  connectorName: string
+  /** Short action label, e.g. "Search issues". */
+  title: string
+  access: 'read' | 'write'
+  status: 'running' | 'done' | 'failed'
 }
 
 // Custom request/response structures
@@ -103,6 +116,13 @@ export interface Connector {
   description: string
   docsUrl: string
   requiresCredentials: boolean
+  /** none: ready to use; oauth: sign in with the service; key: paste a key. */
+  authType: 'none' | 'oauth' | 'key'
+  /** Asked before the sign-in page opens (e.g. a Shopify store). */
+  preFields: ConnectorAuthField[]
+  connectedVia: 'oauth' | 'key' | null
+  /** Account, workspace or site the connection belongs to. */
+  account: string | null
   hasWriteTools: boolean
   authFields: ConnectorAuthField[]
   tools: ConnectorTool[]

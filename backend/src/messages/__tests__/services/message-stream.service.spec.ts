@@ -37,6 +37,6 @@ describe('MessageStreamService', () => {
 
   it('streamComplete converts messageId to number for gateway', () => {
     service.streamComplete(2, 'full', '99');
-    expect(mockGateway.streamEndToRoom).toHaveBeenCalledWith(2, 'full', 99);
+    expect(mockGateway.streamEndToRoom).toHaveBeenCalledWith(2, 'full', 99, []);
   });
 });

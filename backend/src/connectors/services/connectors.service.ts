@@ -10,10 +10,14 @@ import { ConnectorsRepository } from '../repositories/connectors.repository';
 import type { ConnectorDefinition } from '../types/connector.types';
 import { ConnectorCryptoService } from './connector-crypto.service';
 import {
+  ConnectorOAuthService,
+  OAUTH_META,
+  type ConnectorAuthType,
+} from './connector-oauth.service';
+import {
   findConnector,
   hasWriteTools,
   listConnectors,
-  requiresCredentials,
 } from './connector-registry';
 
 const MAX_CREDENTIAL_LENGTH = 4096;
@@ -25,6 +29,14 @@ export type ConnectorView = {
   description: string;
   docsUrl: string;
   requiresCredentials: boolean;
+  /** none: ready to use; oauth: sign in with the provider; key: paste a key. */
+  authType: ConnectorAuthType;
+  /** Fields asked before the provider sign-in (e.g. a Shopify store). */
+  preFields: ConnectorDefinition['authFields'];
+  /** How the user signed in: oauth or key. */
+  connectedVia: 'oauth' | 'key' | null;
+  /** Account, workspace or site the connection belongs to. */
+  account: string | null;
   hasWriteTools: boolean;
   authFields: ConnectorDefinition['authFields'];
   tools: { name: string; description: string; access: string }[];
@@ -43,6 +55,7 @@ export class ConnectorsService {
   constructor(
     private readonly repository: ConnectorsRepository,
     private readonly crypto: ConnectorCryptoService,
+    private readonly oauth: ConnectorOAuthService,
   ) {}
 
   async list(scope: OwnerScope) {
@@ -60,6 +73,7 @@ export class ConnectorsService {
               updatedAt: connection.updatedAt,
               values: this.publicValues(def, decrypted ?? {}),
               needsReconnect: decrypted === null,
+              stored: decrypted ?? {},
             }
           : null,
       );
@@ -131,6 +145,7 @@ export class ConnectorsService {
       updatedAt: saved.updatedAt,
       values: this.publicValues(def, values),
       needsReconnect: false,
+      stored: values,
     });
   }
 
@@ -194,7 +209,9 @@ export class ConnectorsService {
             connectorId: def.id,
             name: def.name,
             allowWrite: row.allowWrite,
-            ready: !requiresCredentials(def) || connected.has(def.id),
+            ready:
+              this.oauth.missingFields(def).length === 0 ||
+              connected.has(def.id),
           };
         })
         .filter((v): v is NonNullable<typeof v> => v !== null),
@@ -207,15 +224,29 @@ export class ConnectorsService {
       updatedAt: Date;
       values: Record<string, string>;
       needsReconnect: boolean;
+      stored: Record<string, string>;
     } | null,
   ): ConnectorView {
+    const authType = this.oauth.authType(def);
+    const stored = connection?.stored ?? {};
     return {
       id: def.id,
       name: def.name,
       category: def.category,
       description: def.description,
       docsUrl: def.docsUrl,
-      requiresCredentials: requiresCredentials(def),
+      requiresCredentials: authType !== 'none',
+      authType,
+      preFields: authType === 'oauth' ? (def.oauth?.preFields ?? []) : [],
+      connectedVia: connection
+        ? stored[OAUTH_META.auth] === 'oauth'
+          ? 'oauth'
+          : 'key'
+        : null,
+      account:
+        stored[OAUTH_META.account] ||
+        (connection ? this.keyAccountLabel(def, stored) : '') ||
+        null,
       hasWriteTools: hasWriteTools(def),
       authFields: def.authFields,
       tools: def.tools.map((t) => ({
@@ -228,6 +259,26 @@ export class ConnectorsService {
       connectedAt: connection?.updatedAt.toISOString() ?? null,
       values: connection?.values ?? {},
     };
+  }
+
+  /** A readable label for key-based connections, from non-secret fields. */
+  private keyAccountLabel(
+    def: ConnectorDefinition,
+    stored: Record<string, string>,
+  ): string {
+    for (const key of [
+      'site',
+      'shop',
+      'subdomain',
+      'organization',
+      'email',
+      'from_email',
+      'base_url',
+    ]) {
+      const field = def.authFields.find((f) => f.key === key && !f.secret);
+      if (field && stored[key]) return stored[key];
+    }
+    return '';
   }
 
   private publicValues(

@@ -29,24 +29,26 @@ describe('useChatroomMessageComposer', () => {
   })
 
   it('locks sending when typing or streaming is active', () => {
-    const { result: typingResult } = renderHook(() =>
-      useChatroomMessageComposer({
-        chatroomId: 3,
-        messages: [],
-        isTyping: true,
-        streamingContent: '',
-      }),
+    const { result: typingResult } = renderHook(
+      () =>
+        useChatroomMessageComposer({
+          chatroomId: 3,
+          messages: [],
+          isTyping: true,
+          streamingContent: '',
+        }),
       { wrapper },
     )
     expect(typingResult.current.isSendLocked).toBe(true)
 
-    const { result: streamingResult } = renderHook(() =>
-      useChatroomMessageComposer({
-        chatroomId: 3,
-        messages: [],
-        isTyping: false,
-        streamingContent: 'chunk',
-      }),
+    const { result: streamingResult } = renderHook(
+      () =>
+        useChatroomMessageComposer({
+          chatroomId: 3,
+          messages: [],
+          isTyping: false,
+          streamingContent: 'chunk',
+        }),
       { wrapper },
     )
     expect(streamingResult.current.isSendLocked).toBe(true)
@@ -56,13 +58,14 @@ describe('useChatroomMessageComposer', () => {
     const textarea = document.createElement('textarea')
     const blurSpy = vi.spyOn(textarea, 'blur')
     const inputRef = { current: textarea } as unknown as RefObject<HTMLTextAreaElement | null>
-    const { result } = renderHook(() =>
-      useChatroomMessageComposer({
-        chatroomId: 12,
-        messages: [],
-        isTyping: false,
-        streamingContent: '',
-      }),
+    const { result } = renderHook(
+      () =>
+        useChatroomMessageComposer({
+          chatroomId: 12,
+          messages: [],
+          isTyping: false,
+          streamingContent: '',
+        }),
       { wrapper },
     )
 

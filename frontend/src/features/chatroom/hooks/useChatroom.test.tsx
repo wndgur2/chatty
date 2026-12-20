@@ -4,7 +4,12 @@ import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { createTestQueryClient } from '../../../test/utils/createTestQueryClient'
 import { chatroomKeys } from '../../chatrooms/queryKeys'
-import { useBranchChatroom, useCloneChatroom, useDeleteChatroom, useUpdateChatroom } from './useChatroom'
+import {
+  useBranchChatroom,
+  useCloneChatroom,
+  useDeleteChatroom,
+  useUpdateChatroom,
+} from './useChatroom'
 
 const updateSpy = vi.hoisted(() => vi.fn())
 const deleteSpy = vi.hoisted(() => vi.fn())
@@ -86,7 +91,9 @@ describe('chatroom mutation hooks', () => {
     }
 
     await waitFor(() => {
-      const restoredList = client.getQueryData<Array<{ id: number; name: string }>>(chatroomKeys.list())
+      const restoredList = client.getQueryData<Array<{ id: number; name: string }>>(
+        chatroomKeys.list(),
+      )
       expect(restoredList?.[0]?.id).toBe(3)
       expect(restoredList?.[0]?.name).toBe('Room')
     })

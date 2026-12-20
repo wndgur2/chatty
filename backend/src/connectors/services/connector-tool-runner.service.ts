@@ -14,15 +14,14 @@ import type {
   ToolArgs,
 } from '../types/connector.types';
 import { ConnectorCryptoService } from './connector-crypto.service';
-import {
-  findConnector,
-  qualifiedToolName,
-  requiresCredentials,
-} from './connector-registry';
+import { ConnectorOAuthService } from './connector-oauth.service';
+import { findConnector, qualifiedToolName } from './connector-registry';
+import { toolCallView, type ToolCallView } from './tool-call-view';
 
 const MAX_RESULT_CHARS = 6000;
 
 export type ToolCallRecord = {
+  id: string;
   connectorId: string;
   tool: string;
   ok: boolean;
@@ -33,7 +32,12 @@ export interface ConnectorToolkit {
   definitions: ToolDefinition[];
   /** Human-readable names of the connectors behind the tools. */
   connectorNames: string[];
-  execute(name: string, args: ToolArgs): Promise<string>;
+  /** onEvent hears each call start and finish, for live UI. */
+  execute(
+    name: string,
+    args: ToolArgs,
+    onEvent?: (view: ToolCallView) => void,
+  ): Promise<string>;
   calls: ToolCallRecord[];
 }
 
@@ -51,6 +55,7 @@ export class ConnectorToolRunnerService {
   constructor(
     private readonly repository: ConnectorsRepository,
     private readonly crypto: ConnectorCryptoService,
+    private readonly oauth: ConnectorOAuthService,
   ) {
     this.http = createConnectorHttp();
   }
@@ -92,9 +97,21 @@ export class ConnectorToolRunnerService {
     for (const row of rows) {
       const connector = findConnector(row.connectorId);
       if (!connector) continue;
-      const credentials = credentialsById.get(connector.id) ?? {};
-      if (requiresCredentials(connector) && !credentialsById.has(connector.id))
+      const missing = this.oauth.missingFields(connector);
+      if (missing.length > 0 && !credentialsById.has(connector.id)) continue;
+      let credentials: Record<string, string>;
+      try {
+        credentials = await this.oauth.prepareCredentials(
+          connector,
+          scope,
+          credentialsById.get(connector.id),
+        );
+      } catch (err) {
+        this.logger.warn(
+          `Skipping ${connector.id}: could not refresh sign-in (${(err as Error).message})`,
+        );
         continue;
+      }
 
       const note = connector.authFields.some(
         (f) => f.key === 'description' && !f.secret,
@@ -123,30 +140,44 @@ export class ConnectorToolRunnerService {
       definitions,
       connectorNames,
       calls,
-      execute: async (name, args) => {
+      execute: async (name, args, onEvent) => {
         const target = bound.get(name);
         if (!target) {
           return JSON.stringify({ error: `Unknown tool "${name}".` });
         }
+        const call = {
+          id: `${calls.length + 1}`,
+          connectorId: target.connector.id,
+          tool: target.tool.name,
+        };
+        const notify = (status: ToolCallView['status']) => {
+          try {
+            onEvent?.(toolCallView(call, status));
+          } catch {
+            // The UI hook must never break a tool call.
+          }
+        };
+        notify('running');
         const started = Date.now();
         try {
           const result = await target.tool.execute(args ?? {}, {
             credentials: target.credentials,
             http: this.http,
           });
-          calls.push({
-            connectorId: target.connector.id,
-            tool: target.tool.name,
-            ok: true,
-          });
+          calls.push({ ...call, ok: true });
+          notify('done');
           this.logger.debug(`Tool ${name} ok in ${Date.now() - started}ms`);
+          // An empty list reads as "nothing exists" to small models; say how to retry.
+          if (Array.isArray(result) && result.length === 0) {
+            return JSON.stringify({
+              results: [],
+              note: 'Nothing matched. Try other words, a different spelling or language before telling the user nothing was found.',
+            });
+          }
           return clip(JSON.stringify(result ?? { ok: true }));
         } catch (err) {
-          calls.push({
-            connectorId: target.connector.id,
-            tool: target.tool.name,
-            ok: false,
-          });
+          calls.push({ ...call, ok: false });
+          notify('failed');
           const message =
             err instanceof ConnectorRequestError ||
             err instanceof ToolArgumentError ||

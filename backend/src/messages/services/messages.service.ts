@@ -1,4 +1,6 @@
 import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
+import { scriptLanguageName } from '../../common/utils/script-language';
+import { toolCallsFromContext } from '../../connectors/services/tool-call-view';
 import type { OwnerScope } from '../../auth/utils/owner-scope.util';
 import { FcmPushService } from '../../notifications/services/fcm-push.service';
 import { SendMessageDto } from '../dto/send-message.dto';
@@ -9,6 +11,8 @@ import { MessagesRepository } from '../repositories/messages.repository';
 import { ChatroomStateRepository } from '../repositories/chatroom-state.repository';
 import {
   buildConnectorToolsPrompt,
+  buildReplyLanguageInstruction,
+  buildToolResultReminder,
   buildProactiveLastInstruction,
   NORMAL_CHAT_BASE_SYSTEM,
   STABLE_VOLUNTARY_ALIGNMENT,
@@ -150,11 +154,15 @@ export class MessagesService {
       const toolsBlock = toolkit
         ? buildConnectorToolsPrompt(toolkit.connectorNames)
         : '';
+      const replyLanguage = queryMessage
+        ? scriptLanguageName(queryMessage.content)
+        : undefined;
       const resolvedSystemPrompt = [
         systemPrompt,
         toolsBlock,
         canonicalBlock,
         snippetsBlock,
+        replyLanguage ? buildReplyLanguageInstruction(replyLanguage) : '',
       ]
         .filter((s) => s.length > 0)
         .join('\n\n');
@@ -181,8 +189,12 @@ export class MessagesService {
               ? {
                   tools: {
                     definitions: toolkit.definitions,
-                    execute: (name, args) => toolkit.execute(name, args),
+                    execute: (name, args) =>
+                      toolkit.execute(name, args, (call) =>
+                        this.messageStreamService.toolCall(chatroomId, call),
+                      ),
                   },
+                  toolResultReminder: buildToolResultReminder(replyLanguage),
                 }
               : undefined,
         );
@@ -199,6 +211,17 @@ export class MessagesService {
       }
 
       this.messageStreamService.setTyping(chatroomId, false);
+      // A follow-up that repeats the last AI message word for word adds
+      // nothing; small models do this often after a failed lookup.
+      const lastAi = [...historyRaw].reverse().find((m) => m.sender === 'ai');
+      if (proactive && lastAi && lastAi.content.trim() === fullContent.trim()) {
+        this.logger.debug(
+          `Skipped repeated proactive message in room ${chatroomId}`,
+        );
+        this.messageStreamService.discard(chatroomId);
+        await this.chatroomStateRepository.resetDelay(chatRoomIdBigInt);
+        return;
+      }
       const aiDbMessage = await this.messagesRepository.createMessage(
         chatRoomIdBigInt,
         'ai',
@@ -222,6 +245,7 @@ export class MessagesService {
         chatroomId,
         fullContent,
         aiDbMessage.id.toString(),
+        toolCallsFromContext(toolkit ? { toolCalls: toolkit.calls } : null),
       );
 
       if (proactive && room.userId !== null) {

@@ -23,6 +23,11 @@ export interface ChatGenerationTools {
 export interface ChatGenerationOptions {
   proactive?: boolean;
   tools?: ChatGenerationTools;
+  /**
+   * Appended to each tool result. Small models follow the latest text most,
+   * so a reminder here (e.g. the reply language) outweighs the system prompt.
+   */
+  toolResultReminder?: string;
 }
 
 function isToolsUnsupportedError(err: unknown): boolean {
@@ -97,7 +102,10 @@ export class ChatGenerationService {
       });
       for (const call of calls) {
         const result = await offerTools.execute(call.name, call.arguments);
-        messages.push({ role: 'tool', toolName: call.name, content: result });
+        const content = opts?.toolResultReminder
+          ? `${result}\n\n(${opts.toolResultReminder})`
+          : result;
+        messages.push({ role: 'tool', toolName: call.name, content });
       }
       if (roundContent && !fullContent.endsWith('\n')) {
         fullContent += '\n\n';

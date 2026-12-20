@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import { branchChatroom, cloneChatroom, createChatroom, deleteChatroom, updateChatroom } from './chatrooms'
+import {
+  branchChatroom,
+  cloneChatroom,
+  createChatroom,
+  deleteChatroom,
+  updateChatroom,
+} from './chatrooms'
 
 const postSpy = vi.hoisted(() => vi.fn())
 const patchSpy = vi.hoisted(() => vi.fn())
@@ -20,7 +26,11 @@ describe('chatrooms api contract', () => {
 
     await createChatroom({ name: 'Room', basePrompt: 'Prompt' })
 
-    const [, formData, options] = postSpy.mock.calls[0] as [string, FormData, { headers: Record<string, string> }]
+    const [, formData, options] = postSpy.mock.calls[0] as [
+      string,
+      FormData,
+      { headers: Record<string, string> },
+    ]
     expect(postSpy).toHaveBeenCalledWith(
       '/chatrooms',
       expect.any(FormData),

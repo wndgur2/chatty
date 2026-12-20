@@ -6,7 +6,9 @@ interface InterceptorHandler<TArg, TResult> {
 }
 
 interface RequestInterceptors {
-  handlers: Array<InterceptorHandler<{ headers: Record<string, string> }, { headers: Record<string, string> }>>
+  handlers: Array<
+    InterceptorHandler<{ headers: Record<string, string> }, { headers: Record<string, string> }>
+  >
 }
 
 interface ResponseInterceptors {
@@ -52,7 +54,8 @@ describe('api client contract', () => {
     getAccessTokenSpy.mockReturnValue('token')
     getGuestAccessTokenSpy.mockReturnValue(undefined)
     const { apiClient } = await import('./client')
-    const requestHandlers = (apiClient.interceptors.request as unknown as RequestInterceptors).handlers
+    const requestHandlers = (apiClient.interceptors.request as unknown as RequestInterceptors)
+      .handlers
     const requestInterceptor = requestHandlers[0]?.fulfilled
     expect(requestInterceptor).toBeTypeOf('function')
 
@@ -65,7 +68,8 @@ describe('api client contract', () => {
     getAccessTokenSpy.mockReturnValue('member')
     getGuestAccessTokenSpy.mockReturnValue('guest')
     const { apiClient } = await import('./client')
-    const requestHandlers = (apiClient.interceptors.request as unknown as RequestInterceptors).handlers
+    const requestHandlers = (apiClient.interceptors.request as unknown as RequestInterceptors)
+      .handlers
     const requestInterceptor = requestHandlers[0]?.fulfilled
     const nextConfig = await requestInterceptor?.({ headers: {} })
     expect(nextConfig?.headers.Authorization).toBe('Bearer member')
@@ -75,7 +79,8 @@ describe('api client contract', () => {
     getAccessTokenSpy.mockReturnValue(undefined)
     getGuestAccessTokenSpy.mockReturnValue('guest-jwt')
     const { apiClient } = await import('./client')
-    const requestHandlers = (apiClient.interceptors.request as unknown as RequestInterceptors).handlers
+    const requestHandlers = (apiClient.interceptors.request as unknown as RequestInterceptors)
+      .handlers
     const requestInterceptor = requestHandlers[0]?.fulfilled
     const nextConfig = await requestInterceptor?.({ headers: {} })
     expect(nextConfig?.headers.Authorization).toBe('Bearer guest-jwt')
@@ -85,7 +90,8 @@ describe('api client contract', () => {
     getAccessTokenSpy.mockReturnValue('tok')
     getGuestAccessTokenSpy.mockReturnValue(undefined)
     const { apiClient } = await import('./client')
-    const responseHandlers = (apiClient.interceptors.response as unknown as ResponseInterceptors).handlers
+    const responseHandlers = (apiClient.interceptors.response as unknown as ResponseInterceptors)
+      .handlers
     const responseInterceptor = responseHandlers[0]?.rejected
     expect(responseInterceptor).toBeTypeOf('function')
 
@@ -105,7 +111,8 @@ describe('api client contract', () => {
     getAccessTokenSpy.mockReturnValue(undefined)
     getGuestAccessTokenSpy.mockReturnValue('g')
     const { apiClient } = await import('./client')
-    const responseHandlers = (apiClient.interceptors.response as unknown as ResponseInterceptors).handlers
+    const responseHandlers = (apiClient.interceptors.response as unknown as ResponseInterceptors)
+      .handlers
     const responseInterceptor = responseHandlers[0]?.rejected
 
     await expect(
@@ -122,7 +129,8 @@ describe('api client contract', () => {
 
   it('skips auth clear for login 401 responses', async () => {
     const { apiClient } = await import('./client')
-    const responseHandlers = (apiClient.interceptors.response as unknown as ResponseInterceptors).handlers
+    const responseHandlers = (apiClient.interceptors.response as unknown as ResponseInterceptors)
+      .handlers
     const responseInterceptor = responseHandlers[0]?.rejected
     expect(responseInterceptor).toBeTypeOf('function')
 

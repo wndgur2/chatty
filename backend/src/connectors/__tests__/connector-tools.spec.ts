@@ -150,6 +150,46 @@ const CASES: Case[] = [
     auth: header('X-Api-Key', 'n'),
   },
   {
+    // Korean text searches the Korean wiki and returns the top summary.
+    connector: 'wikipedia',
+    tool: 'search',
+    args: { query: '코모도 왕 도마뱀' },
+    responses: [
+      {
+        query: {
+          search: [{ title: '코모도왕도마뱀', snippet: '<b>왕도마뱀</b>' }],
+        },
+      },
+      { title: '코모도왕도마뱀', extract: '가장 큰 도마뱀이다.' },
+    ],
+    url: 'https://ko.wikipedia.org/w/api.php',
+    auth: none,
+    expectResult: (r) =>
+      expect(r).toMatchObject({
+        language: 'ko',
+        top: { title: '코모도왕도마뱀', summary: '가장 큰 도마뱀이다.' },
+        others: [],
+      }),
+  },
+  {
+    // Nothing on the asked wiki: falls back to the English one.
+    connector: 'wikipedia',
+    tool: 'search',
+    args: { query: 'Komodo dragon', language: 'ko' },
+    responses: [
+      { query: { search: [] } },
+      { query: { search: [{ title: 'Komodo dragon', snippet: 'lizard' }] } },
+      { title: 'Komodo dragon', extract: 'Largest lizard.' },
+    ],
+    url: 'https://ko.wikipedia.org/w/api.php',
+    auth: none,
+    expectResult: (r) =>
+      expect(r).toMatchObject({
+        language: 'en',
+        top: { title: 'Komodo dragon', summary: 'Largest lizard.' },
+      }),
+  },
+  {
     connector: 'wikipedia',
     tool: 'get_summary',
     args: { title: 'Seoul', language: 'ko' },
@@ -823,6 +863,90 @@ const CASES: Case[] = [
     auth: header('X-Figma-Token', 'figd'),
   },
 ];
+
+/** The same calls made with a provider sign-in instead of a pasted key. */
+const OAUTH_VARIANTS: {
+  connector: string;
+  credentials: Record<string, string>;
+  url: string;
+  auth: Case['auth'];
+  expectResult?: Case['expectResult'];
+}[] = [
+  {
+    connector: 'jira',
+    credentials: {
+      __auth: 'oauth',
+      token: 'at',
+      cloud_id: '11111111-2222-3333-4444-555555555555',
+      site: 'acme.atlassian.net',
+    },
+    url: 'https://api.atlassian.com/ex/jira/11111111-2222-3333-4444-555555555555/rest/api/3/search/jql',
+    auth: (o) => !o.basicAuth && o.headers?.Authorization === 'Bearer at',
+    expectResult: (r) =>
+      expect((r as { url: string }[])[0].url).toBe(
+        'https://acme.atlassian.net/browse/P-1',
+      ),
+  },
+  {
+    connector: 'confluence',
+    credentials: {
+      __auth: 'oauth',
+      token: 'at',
+      cloud_id: '11111111-2222-3333-4444-555555555555',
+      site: 'acme.atlassian.net',
+    },
+    url: 'https://api.atlassian.com/ex/confluence/11111111-2222-3333-4444-555555555555/wiki/',
+    auth: (o) => o.headers?.Authorization === 'Bearer at',
+  },
+  {
+    connector: 'gitlab',
+    credentials: { __auth: 'oauth', token: 'gl' },
+    url: 'https://gitlab.com/api/v4/',
+    auth: (o) =>
+      o.headers?.Authorization === 'Bearer gl' && !o.headers['PRIVATE-TOKEN'],
+  },
+  {
+    connector: 'linear',
+    credentials: { __auth: 'oauth', api_key: 'lin' },
+    url: 'https://api.linear.app/graphql',
+    auth: (o) => o.headers?.Authorization === 'Bearer lin',
+  },
+  {
+    connector: 'figma',
+    credentials: { __auth: 'oauth', token: 'fg' },
+    url: 'https://api.figma.com/v1/',
+    auth: (o) => o.headers?.Authorization === 'Bearer fg',
+  },
+  {
+    connector: 'mailchimp',
+    credentials: { __auth: 'oauth', api_key: 'mc-token', dc: 'us7' },
+    url: 'https://us7.api.mailchimp.com/3.0/',
+    auth: (o) => o.basicAuth?.[1] === 'mc-token',
+  },
+  {
+    connector: 'pipedrive',
+    credentials: {
+      __auth: 'oauth',
+      api_token: 'pd',
+      api_domain: 'https://acme.pipedrive.com',
+    },
+    url: 'https://acme.pipedrive.com/api/v1/',
+    auth: (o) =>
+      o.headers?.Authorization === 'Bearer pd' && !o.query?.api_token,
+  },
+];
+
+for (const variant of OAUTH_VARIANTS) {
+  const base = CASES.find((c) => c.connector === variant.connector);
+  if (!base) throw new Error(`No base case for ${variant.connector}`);
+  CASES.push({
+    ...base,
+    credentials: variant.credentials,
+    url: variant.url,
+    auth: variant.auth,
+    expectResult: variant.expectResult,
+  });
+}
 
 function fakeHttp(responses: unknown[]) {
   const calls: { url: string; options: ConnectorRequestOptions }[] = [];

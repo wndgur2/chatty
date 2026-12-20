@@ -19,6 +19,8 @@ export class MessagesRepository {
       orderBy: { createdAt: 'desc' },
       take: limit,
       skip: offset,
+      // Tool calls a reply used are shown under it.
+      include: { aiMessageMetadata: { select: { triggerContext: true } } },
     });
   }
 

@@ -49,6 +49,7 @@ describe('MessagesGateway', () => {
       chatroomId: 2,
       content: 'full',
       messageId: 99,
+      toolCalls: [],
     });
   });
 
