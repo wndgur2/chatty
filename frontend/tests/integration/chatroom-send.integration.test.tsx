@@ -160,9 +160,10 @@ describe('chatroom send flow integration', () => {
     )
 
     const headerButtons = container.querySelectorAll('header button')
-    const branchButton = headerButtons[0] as HTMLButtonElement
-    const cloneButton = headerButtons[1] as HTMLButtonElement
-    const editButton = headerButtons[2] as HTMLButtonElement
+    // headerButtons[0] opens the connectors modal.
+    const branchButton = headerButtons[1] as HTMLButtonElement
+    const cloneButton = headerButtons[2] as HTMLButtonElement
+    const editButton = headerButtons[3] as HTMLButtonElement
 
     fireEvent.click(branchButton)
     fireEvent.click(screen.getByRole('button', { name: 'Branch' }))

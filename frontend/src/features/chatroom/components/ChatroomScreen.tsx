@@ -1,5 +1,5 @@
-import { useRef } from 'react'
-import { MoreVertical, Copy, Split } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { MoreVertical, Copy, Split, Plug } from 'lucide-react'
 import Button from '../../../shared/ui/Button'
 import ConfirmModal from '../../../shared/ui/ConfirmModal'
 import MessageList from './MessageList'
@@ -11,6 +11,7 @@ import { useChatroomMessageComposer } from '../hooks/useChatroomMessageComposer'
 import { useMessageAutoScroll } from '../hooks/useMessageAutoScroll'
 import { useWebSocketStream } from '../hooks/useWebSocketStream'
 import EditChatroomModal from './EditChatroomModal'
+import ChatroomConnectorsModal from '../../connectors/components/ChatroomConnectorsModal'
 
 export interface ChatroomScreenProps {
   chatroomId: number
@@ -21,6 +22,7 @@ export default function ChatroomScreen({ chatroomId }: ChatroomScreenProps) {
   const { data: messages = [], isLoading: isMessagesLoading } = useMessages(chatroomId)
   const { isTyping, streamingContent } = useWebSocketStream(chatroomId)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const [isConnectorsOpen, setIsConnectorsOpen] = useState(false)
 
   const {
     inputValue,
@@ -91,6 +93,16 @@ export default function ChatroomScreen({ chatroomId }: ChatroomScreenProps) {
             variant="ghost"
             size="icon"
             className="h-8 w-8 text-gray-500"
+            onClick={() => setIsConnectorsOpen(true)}
+            aria-label="Connectors"
+            title="Connectors"
+          >
+            <Plug className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8 text-gray-500"
             onClick={() => setIsBranchConfirmOpen(true)}
           >
             <Split className="h-4 w-4" />
@@ -148,6 +160,13 @@ export default function ChatroomScreen({ chatroomId }: ChatroomScreenProps) {
           </span>
         </div>
       </div>
+
+      <ChatroomConnectorsModal
+        key={`connectors-${chatroom.id}`}
+        chatroomId={chatroom.id}
+        isOpen={isConnectorsOpen}
+        onClose={() => setIsConnectorsOpen(false)}
+      />
 
       <EditChatroomModal
         key={`${chatroom.id}-${isEditModalOpen ? 'open' : 'closed'}`}
