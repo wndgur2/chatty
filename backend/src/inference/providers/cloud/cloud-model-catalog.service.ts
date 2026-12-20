@@ -43,6 +43,9 @@ function cleanName(name: string | undefined, id: string): string {
   return name.replace(/^[^:]+:\s*/, '');
 }
 
+/** Used when a model's price is unknown; above every default model. */
+export const FALLBACK_PRICE_PER_MILLION = { input: 10, output: 50 };
+
 @Injectable()
 export class CloudModelCatalogService {
   private readonly logger = new Logger(CloudModelCatalogService.name);
@@ -95,6 +98,19 @@ export class CloudModelCatalogService {
             : {}),
         };
       });
+  }
+
+  /**
+   * Dollars per million input and output tokens. When the catalog cannot be
+   * read, a high price is used so a reply is never charged below its cost.
+   */
+  async priceOf(model: string): Promise<{ input: number; output: number }> {
+    const meta = (await this.metadata())?.get(model);
+    const input = perMillion(meta?.pricing?.prompt);
+    const output = perMillion(meta?.pricing?.completion);
+    return input !== undefined && output !== undefined
+      ? { input, output }
+      : FALLBACK_PRICE_PER_MILLION;
   }
 
   /** OpenRouter's catalog by id, or undefined when it cannot be read. */

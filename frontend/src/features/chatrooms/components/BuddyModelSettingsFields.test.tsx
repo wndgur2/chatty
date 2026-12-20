@@ -28,12 +28,21 @@ const models = vi.hoisted(() => ({
       },
     ],
     paidDailyLimit: 100,
+    wonPerUsd: 1885,
   },
 }))
 
 const auth = vi.hoisted(() => ({ user: { id: 1 } as unknown }))
 vi.mock('../../../shared/stores/authStore', () => ({
   useAuthStore: (select: (s: { user: unknown }) => unknown) => select({ user: auth.user }),
+}))
+
+const billing = vi.hoisted(() => ({ current: { balanceWon: 4200 } as { balanceWon: number } }))
+vi.mock('../../billing/hooks/useBilling', () => ({
+  useBilling: () => ({ data: billing.current }),
+}))
+vi.mock('react-router', () => ({
+  Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
 }))
 
 vi.mock('../hooks/useChatModels', () => ({
@@ -78,13 +87,13 @@ describe('BuddyModelSettingsFields', () => {
       'Server default (Qwen2.5 1.5B)',
       'Qwen2.5 1.5B · 940 MB',
       'Gemma3 4B · 3.1 GB',
-      'Claude Sonnet 5.5 · $2 / $10 per 1M tokens',
-      'GPT-6 Luna · $0.1 / $0.5 per 1M tokens',
+      'Claude Sonnet 5.5 · about ₩17 a reply',
+      'GPT-6 Luna · about ₩0.8 a reply',
     ])
     expect([...select.options].some((o) => o.disabled)).toBe(false)
   })
 
-  it('explains the daily limit when a paid model is picked', () => {
+  it('shows the credit balance when a paid model is picked', () => {
     auth.user = { id: 1 }
     const onChange = vi.fn()
     render(<Harness initial={DEFAULT_MODEL_SETTINGS} onChange={onChange} />)
@@ -94,7 +103,13 @@ describe('BuddyModelSettingsFields', () => {
     expect(onChange).toHaveBeenLastCalledWith(
       expect.objectContaining({ chatModel: 'anthropic/claude-sonnet-5.5' }),
     )
-    expect(screen.getByText(/100 paid replies a day/)).toBeTruthy()
+    expect(screen.getByText(/Balance ₩4,200/)).toBeTruthy()
+    expect(screen.getByText('Add credit')).toBeTruthy()
+
+    billing.current = { balanceWon: -3 }
+    fireEvent.change(screen.getByLabelText('Brain'), { target: { value: 'openai/gpt-6-luna' } })
+    expect(screen.getByText(/No credit left/)).toBeTruthy()
+    billing.current = { balanceWon: 4200 }
   })
 
   it('asks guests to sign in for paid models', () => {

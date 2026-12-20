@@ -9,9 +9,15 @@ import { CloudProviderModule } from './providers/cloud/cloud-provider.module';
 import { CHAT_COMPLETION_PORT } from './ports/chat-completion.port';
 import { RoutedChatCompletion } from './services/routed-chat-completion';
 import { PaidModelUsageService } from './services/paid-model-usage.service';
+import { BillingModule } from '../billing/billing.module';
 
 @Module({
-  imports: [OllamaProviderModule, CloudProviderModule, PrismaModule],
+  imports: [
+    OllamaProviderModule,
+    CloudProviderModule,
+    PrismaModule,
+    BillingModule,
+  ],
   controllers: [ModelsController],
   providers: [
     ChatGenerationService,

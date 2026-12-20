@@ -16,10 +16,24 @@ describe('RoutedChatCompletion', () => {
   const setup = () => {
     const ollama = { stream: jest.fn(() => chunks('free answer')) };
     const cloud = { stream: jest.fn(() => chunks('paid answer')) };
+    const catalog = {
+      priceOf: jest.fn().mockResolvedValue({ input: 2, output: 10 }),
+    };
+    const credits = {
+      charge: jest.fn<Promise<bigint>, [bigint, Record<string, unknown>]>(),
+      logChargeFailure: jest.fn(),
+    };
+    credits.charge.mockResolvedValue(0n);
     return {
       ollama,
       cloud,
-      router: new RoutedChatCompletion(ollama as never, cloud as never),
+      credits,
+      router: new RoutedChatCompletion(
+        ollama as never,
+        cloud as never,
+        catalog as never,
+        credits as never,
+      ),
     };
   };
   const req = { systemPrompt: '', messages: [] };
@@ -65,5 +79,86 @@ describe('RoutedChatCompletion', () => {
       collect(router.stream({ ...req, model: 'openai/gpt-6-luna' })),
     ).rejects.toThrow('stream failed');
     expect(ollama.stream).not.toHaveBeenCalled();
+  });
+
+  const billing = { userId: 7n, chatroomId: 3n };
+
+  it('charges the owner what the provider reported', async () => {
+    const { router, cloud, credits } = setup();
+    cloud.stream.mockImplementation(async function* () {
+      yield { delta: 'hi' };
+      await Promise.resolve();
+      yield {
+        delta: '',
+        usage: { inputTokens: 1200, outputTokens: 80, costUsd: 0.0032 },
+      };
+    });
+    await collect(
+      router.stream({ ...req, model: 'openai/gpt-6-luna', billing }),
+    );
+    expect(credits.charge).toHaveBeenCalledWith(7n, {
+      model: 'openai/gpt-6-luna',
+      chatroomId: 3n,
+      inputTokens: 1200,
+      outputTokens: 80,
+      costUsd: 0.0032,
+    });
+  });
+
+  it('prices tokens from the catalog when the provider sends no cost', async () => {
+    const { router, cloud, credits } = setup();
+    cloud.stream.mockImplementation(async function* () {
+      yield { delta: 'ok' };
+      await Promise.resolve();
+      yield {
+        delta: '',
+        usage: { inputTokens: 1_000_000, outputTokens: 100_000 },
+      };
+    });
+    await collect(
+      router.stream({ ...req, model: 'openai/gpt-6-luna', billing }),
+    );
+    expect(credits.charge.mock.calls[0][1].costUsd).toBeCloseTo(3);
+  });
+
+  it('estimates a reply that stopped without token counts', async () => {
+    const { router, cloud, credits } = setup();
+    cloud.stream.mockImplementation(async function* () {
+      yield { delta: 'abcd' };
+      await Promise.resolve();
+      throw new CloudModelError('stream failed', false);
+    });
+    await expect(
+      collect(
+        router.stream({
+          systemPrompt: 'xxxxxx',
+          messages: [{ role: 'user', content: 'yy' }],
+          model: 'openai/gpt-6-luna',
+          billing,
+        }),
+      ),
+    ).rejects.toThrow('stream failed');
+    expect(credits.charge.mock.calls[0][1]).toMatchObject({
+      inputTokens: 4,
+      outputTokens: 2,
+    });
+  });
+
+  it('does not charge when the free model answers instead', async () => {
+    const { router, cloud, credits, ollama } = setup();
+    cloud.stream.mockImplementation(() => {
+      throw new CloudModelError('402', true);
+    });
+    await collect(
+      router.stream({ ...req, model: 'openai/gpt-6-luna', billing }),
+    );
+    expect(credits.charge).not.toHaveBeenCalled();
+    expect(ollama.stream).toHaveBeenCalledWith(req);
+  });
+
+  it('does not charge free models', async () => {
+    const { router, credits } = setup();
+    await collect(router.stream({ ...req, model: 'qwen2.5:1.5b', billing }));
+    expect(credits.charge).not.toHaveBeenCalled();
   });
 });

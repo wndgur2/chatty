@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, Outlet, useBlocker, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { Menu } from 'lucide-react'
+import { Coins, Menu } from 'lucide-react'
 import Button from '../shared/ui/Button'
 import SideBar from '../features/chatrooms/components/SideBar'
 import PushNotificationButton from '../features/notifications/components/PushNotificationButton'
@@ -14,12 +14,15 @@ import LoginModal from '../features/auth/components/LoginModal'
 import { useAuthStore } from '../shared/stores/authStore'
 import { chatroomKeys } from '../features/chatrooms/queryKeys'
 import { ROUTES } from '../routes/paths'
+import { useBilling } from '../features/billing/hooks/useBilling'
+import { formatWon } from '../features/billing/lib/format'
 
 export default function DefaultLayout() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const accessToken = useAuthStore((s) => s.accessToken)
   const currentUser = useAuthStore((s) => s.user)
+  const { data: billing } = useBilling()
   const [loginModalOpen, setLoginModalOpen] = useState(false)
   const { popup, clearPopup, getPopupChatroomPath } = useFcmForeground()
   const isSidebarOpen = useUIStore((state) => state.isSidebarOpen)
@@ -147,6 +150,16 @@ export default function DefaultLayout() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {accessToken ? (
+              <Link
+                to={ROUTES.CREDITS}
+                className="inline-flex items-center gap-1.5 h-9 rounded-lg px-2.5 text-sm text-gray-700 hover:bg-gray-100"
+                title="Credits for paid models"
+              >
+                <Coins className="h-4 w-4 text-amber-500" aria-hidden="true" />
+                <span>{billing ? formatWon(billing.balanceWon) : 'Credits'}</span>
+              </Link>
+            ) : null}
             {accessToken ? (
               <span
                 className="text-sm text-gray-600 max-w-[140px] truncate"

@@ -41,6 +41,49 @@ export interface ChatModelList {
   models: ChatModel[]
   /** Paid replies a signed-in user gets per day. */
   paidDailyLimit?: number
+  /** Won of credit charged per US dollar of provider cost. */
+  wonPerUsd?: number
+}
+
+export interface CreditPack {
+  id: string
+  /** What the buyer pays, in won. */
+  priceWon: number
+  /** Credit added, in won. */
+  creditWon: number
+}
+
+export interface CreditTransaction {
+  id: string
+  kind: 'purchase' | 'usage' | 'grant' | 'refund'
+  amountWon: number
+  balanceAfterWon: number
+  model: string | null
+  inputTokens: number | null
+  outputTokens: number | null
+  createdAt: string
+}
+
+export interface BillingOverview {
+  balanceWon: number
+  wonPerUsd: number
+  packs: CreditPack[]
+  payments: { enabled: boolean; testMode: boolean }
+  transactions: CreditTransaction[]
+}
+
+export interface CheckoutOrder {
+  orderId: string
+  orderName: string
+  amount: number
+  clientKey: string
+  customerKey: string
+}
+
+export interface ConfirmPaymentResult {
+  status: 'paid' | 'pending'
+  creditWon: number
+  balanceWon: number
 }
 
 export type ScheduleRepeat = 'none' | 'daily' | 'weekdays' | 'weekly'

@@ -139,8 +139,16 @@ type StreamDelta = {
   }[];
 };
 
+type WireUsage = {
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  /** OpenRouter: what the request cost, in dollars. */
+  cost?: number;
+};
+
 type StreamChunk = {
   error?: { message?: string };
+  usage?: WireUsage | null;
   choices?: { delta?: StreamDelta; finish_reason?: string | null }[];
 };
 
@@ -211,6 +219,8 @@ export class CloudChatCompletionAdapter implements ChatCompletionPort {
       body: JSON.stringify({
         model: endpoint.model,
         stream: true,
+        // Token counts come in the last chunk (OpenRouter always sends them).
+        stream_options: { include_usage: true },
         messages: toWireMessages(req.systemPrompt, req.messages, { withTools }),
         ...decodingParams(endpoint, this.maxOutputTokens, req.decoding),
         ...(withTools
@@ -263,6 +273,7 @@ export class CloudChatCompletionAdapter implements ChatCompletionPort {
     };
     const calls = new Map<number, Pending>();
     let produced = false;
+    let usage: WireUsage | undefined;
     for await (const data of sseData(res.body)) {
       if (data === '[DONE]') break;
       let chunk: StreamChunk;
@@ -271,6 +282,7 @@ export class CloudChatCompletionAdapter implements ChatCompletionPort {
       } catch {
         continue;
       }
+      if (chunk.usage) usage = chunk.usage;
       const choice = chunk.choices?.[0];
       if (chunk.error || choice?.finish_reason === 'error') {
         throw new CloudModelError(
@@ -303,8 +315,22 @@ export class CloudChatCompletionAdapter implements ChatCompletionPort {
         ...(c.id ? { id: c.id } : {}),
         ...(c.extra ? { extra: c.extra } : {}),
       }));
-    if (toolCalls.length) yield { delta: '', toolCalls };
-    else if (!produced)
+    if (!toolCalls.length && !produced)
       throw new CloudModelError(`${label} returned an empty reply.`, true);
+    yield {
+      delta: '',
+      ...(toolCalls.length ? { toolCalls } : {}),
+      ...(usage
+        ? {
+            usage: {
+              inputTokens: usage.prompt_tokens ?? 0,
+              outputTokens: usage.completion_tokens ?? 0,
+              ...(typeof usage.cost === 'number'
+                ? { costUsd: usage.cost }
+                : {}),
+            },
+          }
+        : {}),
+    };
   }
 }

@@ -22,11 +22,21 @@ describe('ModelCatalogService', () => {
       dailyLimit: 100,
       tryConsume: jest.fn().mockResolvedValue(true),
     };
+    const credits = {
+      wonPerUsd: 1885,
+      hasCredit: jest.fn().mockResolvedValue(true),
+    };
     return {
       port,
       cloud,
       usage,
-      service: new ModelCatalogService(port, cloud as never, usage as never),
+      credits,
+      service: new ModelCatalogService(
+        port,
+        cloud as never,
+        usage as never,
+        credits as never,
+      ),
     };
   };
 
@@ -60,6 +70,16 @@ describe('ModelCatalogService', () => {
     expect(await service.resolve(paid, 7n)).toBeUndefined();
   });
 
+  it('uses the free model when the owner has no credit left', async () => {
+    const { service, usage, credits } = setup();
+    credits.hasCredit.mockResolvedValue(false);
+    expect(
+      await service.resolve('anthropic/claude-sonnet-5.5', 7n),
+    ).toBeUndefined();
+    expect(credits.hasCredit).toHaveBeenCalledWith(7n);
+    expect(usage.tryConsume).not.toHaveBeenCalled();
+  });
+
   it('caches the list and survives a provider error', async () => {
     const { service, port } = setup();
     await service.list();
@@ -73,6 +93,7 @@ describe('ModelCatalogService', () => {
       defaultModel: 'qwen2.5:1.5b',
       models: [],
       paidDailyLimit: 100,
+      wonPerUsd: 1885,
     });
   });
 

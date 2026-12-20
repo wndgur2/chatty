@@ -7,6 +7,7 @@ import {
 import { CloudModelCatalogService } from '../providers/cloud/cloud-model-catalog.service';
 import { cloudProviderOf } from '../providers/cloud/cloud-models';
 import { PaidModelUsageService } from './paid-model-usage.service';
+import { CreditService } from '../../billing/services/credit.service';
 
 const CACHE_MS = 60_000;
 
@@ -15,6 +16,8 @@ export type ChatModelList = {
   models: ChatModelInfo[];
   /** Paid replies each signed-in user gets per day. */
   paidDailyLimit: number;
+  /** Won of credit charged per US dollar of provider cost. */
+  wonPerUsd: number;
 };
 
 @Injectable()
@@ -26,6 +29,7 @@ export class ModelCatalogService {
     @Inject(MODEL_CATALOG_PORT) private readonly catalog: ModelCatalogPort,
     private readonly cloud: CloudModelCatalogService,
     private readonly usage: PaidModelUsageService,
+    private readonly credits: CreditService,
   ) {}
 
   async list(): Promise<ChatModelList> {
@@ -33,6 +37,7 @@ export class ModelCatalogService {
       defaultModel: this.catalog.defaultChatModel(),
       models: await this.available(),
       paidDailyLimit: this.usage.dailyLimit,
+      wonPerUsd: this.credits.wonPerUsd,
     };
   }
 
@@ -52,8 +57,8 @@ export class ModelCatalogService {
 
   /**
    * The model a buddy should use, or undefined for the free default: when its
-   * model was removed, when a paid model's buddy has no signed-in owner, or
-   * when the owner used up today's paid replies.
+   * model was removed, when a paid model's buddy has no signed-in owner, when
+   * the owner has no credit left, or used up today's paid replies.
    */
   async resolve(
     model: string | null | undefined,
@@ -68,6 +73,12 @@ export class ModelCatalogService {
     }
     if (!this.isPaid(model)) return model;
     if (!ownerUserId) return undefined;
+    if (!(await this.credits.hasCredit(ownerUserId))) {
+      this.logger.log(
+        `User ${ownerUserId.toString()} has no credit left; using default.`,
+      );
+      return undefined;
+    }
     if (!(await this.usage.tryConsume(ownerUserId))) {
       this.logger.log(
         `User ${ownerUserId.toString()} reached the paid daily limit; using default.`,

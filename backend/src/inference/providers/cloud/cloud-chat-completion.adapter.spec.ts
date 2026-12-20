@@ -65,6 +65,10 @@ describe('CloudChatCompletionAdapter', () => {
             },
           ],
         },
+        {
+          choices: [],
+          usage: { prompt_tokens: 40, completion_tokens: 9, cost: 0.00017 },
+        },
         '[DONE]',
       ]),
     );
@@ -85,7 +89,11 @@ describe('CloudChatCompletionAdapter', () => {
     expect(chunks).toEqual([
       { delta: 'Hel' },
       { delta: 'lo' },
-      { delta: '', toolCalls: [{ name: 'wiki', arguments: { q: 'cat' }, id: 'a' }] },
+      {
+        delta: '',
+        toolCalls: [{ name: 'wiki', arguments: { q: 'cat' }, id: 'a' }],
+        usage: { inputTokens: 40, outputTokens: 9, costUsd: 0.00017 },
+      },
     ]);
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('https://openrouter.ai/api/v1/chat/completions');
@@ -96,6 +104,7 @@ describe('CloudChatCompletionAdapter', () => {
     expect(body).toMatchObject({
       model: 'anthropic/claude-sonnet-5.5',
       stream: true,
+      stream_options: { include_usage: true },
       temperature: 1, // Anthropic caps at 1
       max_tokens: 2048, // never below the paid default
     });

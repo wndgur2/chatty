@@ -210,6 +210,9 @@ export class MessagesService {
       );
       const buddyOptions = {
         ...(model ? { model } : {}),
+        ...(model && room.userId
+          ? { billing: { userId: room.userId, chatroomId: chatRoomIdBigInt } }
+          : {}),
         ...(room.creativity !== null && room.creativity !== undefined
           ? { creativity: room.creativity }
           : {}),

@@ -111,7 +111,9 @@ Buddies run on the free Ollama model by default. Signed-in users can also pick p
    - `PAID_MAX_OUTPUT_TOKENS` (default 2048): output cap per request.
    - Also set a spending limit on the key itself at the provider.
    Past a limit, for guests, or when the provider fails before answering (no credit, rate limit), the buddy answers with the free model.
-4. Optional: `PAID_CHAT_MODELS` (comma-separated OpenRouter ids, no `:variant` suffix) changes which models are offered.
+4. Credits. Users prepay credit on the Credits page (header → balance). Each paid request is metered: the provider's reported cost (OpenRouter) or tokens × the model's catalog price, times `CREDIT_KRW_PER_USD` (default 1450) and `CREDIT_MARKUP` (default 1.3), is taken from the owner's balance and listed in their history. With no credit left, the buddy answers with the free model.
+5. Payments: sign up at https://developers.tosspayments.com, copy the **API 개별 연동 키** pair (client `test_ck_…`, secret `test_sk_…`) to `TOSS_CLIENT_KEY` / `TOSS_SECRET_KEY`. Test keys show a test banner and move no money; live keys need Toss's merchant review. Packs: ₩5,000, ₩10,000 (+₩500), ₩30,000 (+₩3,000). The server approves each payment once (order id as the idempotency key), so a refresh or retry never adds credit twice.
+6. Optional: `PAID_CHAT_MODELS` (comma-separated OpenRouter ids, no `:variant` suffix) changes which models are offered.
 
 Model names, prices and tool support come from OpenRouter's public model list. A company's own key is used before OpenRouter; Anthropic and Google are called through their OpenAI-compatible endpoints.
 

@@ -1,7 +1,11 @@
 import { Cpu } from 'lucide-react'
 import SegmentedControl, { type SegmentedOption } from '../../../shared/ui/SegmentedControl'
 import { useChatModels } from '../hooks/useChatModels'
+import { Link } from 'react-router'
 import { useAuthStore } from '../../../shared/stores/authStore'
+import { useBilling } from '../../billing/hooks/useBilling'
+import { formatWon, wonPerReply } from '../../billing/lib/format'
+import { ROUTES } from '../../../routes/paths'
 import type { BuddyModelSettings, ChatModel, ReplyLength } from '../../../types/api'
 import { CREATIVITY, creativityLevel, type CreativityLevel } from '../lib/modelSettings'
 
@@ -29,15 +33,11 @@ const PROVIDER_LABELS: Record<string, string> = {
   google: 'Google',
 }
 
-function formatPrice(n: number) {
-  return `$${Number(n.toFixed(2))}`
-}
-
-function optionLabel(model: ChatModel) {
+function optionLabel(model: ChatModel, wonPerUsd?: number) {
   if (model.tier === 'paid') {
     const price = model.pricePerMillion
-    return price
-      ? `${model.label} · ${formatPrice(price.input)} / ${formatPrice(price.output)} per 1M tokens`
+    return price && wonPerUsd
+      ? `${model.label} · about ${formatWon(wonPerReply(price, wonPerUsd))} a reply`
       : model.label
   }
   const size = formatSize(model.sizeBytes)
@@ -50,21 +50,23 @@ function modelHint({
   selected,
   signedIn,
   hasPaid,
-  paidDailyLimit,
+  balanceWon,
 }: {
   isError: boolean
   missing: boolean
   selected?: ChatModel
   signedIn: boolean
   hasPaid: boolean
-  paidDailyLimit?: number
+  balanceWon?: number
 }) {
   if (isError) return 'Could not load the model list. The buddy keeps its current model.'
   if (missing)
     return 'This model is no longer available. Replies use the default until you pick another.'
   if (selected?.tier === 'paid') {
-    const limit = paidDailyLimit ? `${paidDailyLimit} paid replies a day` : 'a daily limit'
-    return `Paid model: you get ${limit}, then the buddy answers with the free model until tomorrow.`
+    if (balanceWon === undefined) return 'Paid model: each reply uses credit.'
+    return balanceWon > 0
+      ? `Paid model: each reply uses credit. Balance ${formatWon(balanceWon)}.`
+      : 'No credit left: the buddy answers with the free model until you add credit.'
   }
   if (selected?.supportsTools === false) return 'This model cannot use connected apps.'
   if (hasPaid && !signedIn) return 'Sign in to use paid models from OpenAI, Anthropic and Google.'
@@ -86,6 +88,7 @@ export default function BuddyModelSettingsFields({
 }: BuddyModelSettingsFieldsProps) {
   const { data, isLoading, isError } = useChatModels()
   const signedIn = useAuthStore((s) => Boolean(s.user))
+  const { data: billing } = useBilling()
   const models = data?.models ?? []
   const freeModels = models.filter((m) => m.tier !== 'paid')
   const paidModels = models.filter((m) => m.tier === 'paid')
@@ -123,7 +126,7 @@ export default function BuddyModelSettingsFields({
             </option>
             {freeModels.map((model) => (
               <option key={model.id} value={model.id}>
-                {optionLabel(model)}
+                {optionLabel(model, data?.wonPerUsd)}
               </option>
             ))}
           </optgroup>
@@ -140,7 +143,7 @@ export default function BuddyModelSettingsFields({
                     value={model.id}
                     disabled={!signedIn && model.id !== value.chatModel}
                   >
-                    {optionLabel(model)}
+                    {optionLabel(model, data?.wonPerUsd)}
                   </option>
                 ))}
             </optgroup>
@@ -156,8 +159,16 @@ export default function BuddyModelSettingsFields({
             selected,
             signedIn,
             hasPaid: paidModels.length > 0,
-            paidDailyLimit: data?.paidDailyLimit,
+            balanceWon: billing?.balanceWon,
           })}
+          {selected?.tier === 'paid' && signedIn ? (
+            <>
+              {' '}
+              <Link to={ROUTES.CREDITS} className="font-medium text-brand-700 hover:underline">
+                Add credit
+              </Link>
+            </>
+          ) : null}
         </p>
       </div>
 
