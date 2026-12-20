@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import LoginModal from './LoginModal'
@@ -22,6 +22,8 @@ function renderModal(onClose = vi.fn(), onSuccess = vi.fn()) {
   return { onClose, onSuccess }
 }
 
+let lastInit: { callback: (r: { credential: string }) => void }
+
 describe('LoginModal', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -36,9 +38,8 @@ describe('LoginModal', () => {
     expect(google.initialize).toHaveBeenCalledWith(expect.objectContaining({ client_id: 'cid' }))
     expect(screen.queryByLabelText('Username')).toBeNull()
 
-    const { callback } = google.initialize.mock.calls[0][0] as {
-      callback: (r: { credential: string }) => void
-    }
+    lastInit = google.initialize.mock.calls[0][0] as typeof lastInit
+    const { callback } = lastInit
     await act(async () => callback({ credential: 'id-token' }))
     expect(mutateAsync).toHaveBeenCalledWith({ credential: 'id-token' })
     expect(onSuccess).toHaveBeenCalled()
@@ -53,10 +54,10 @@ describe('LoginModal', () => {
       }),
     )
     renderModal()
-    await waitFor(() => expect(google.initialize).toHaveBeenCalled())
-    const { callback } = google.initialize.mock.calls[0][0] as {
-      callback: (r: { credential: string }) => void
-    }
+    // Google is set up once per page, so later opens reuse the first callback.
+    await waitFor(() => expect(google.renderButton).toHaveBeenCalled())
+    expect(google.initialize).not.toHaveBeenCalled()
+    const { callback } = google.initialize.mock.calls[0]?.[0] ?? lastInit
     await act(async () => callback({ credential: 'bad' }))
     expect(await screen.findByText('Google sign-in failed.')).toBeTruthy()
   })
@@ -66,5 +67,31 @@ describe('LoginModal', () => {
     renderModal()
     expect(await screen.findByLabelText('Username')).toBeTruthy()
     expect(google.renderButton).not.toHaveBeenCalled()
+  })
+
+  it('offers a retry instead of guessing when the options do not load', async () => {
+    getAuthConfig.mockRejectedValue(new Error('down'))
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <LoginModal isOpen onClose={vi.fn()} />
+      </QueryClientProvider>,
+    )
+    expect(screen.getByText('Loading sign-in options…')).toBeTruthy()
+    expect(await screen.findByText('Could not load sign-in options.')).toBeTruthy()
+    expect(screen.queryByLabelText('Username')).toBeNull()
+  })
+
+  it('shows a readable fallback for raw server errors', async () => {
+    getAuthConfig.mockResolvedValue({ googleClientId: null, usernameLogin: true })
+    mutateAsync.mockRejectedValue(
+      Object.assign(new Error('500'), { response: { data: { message: 'Unexpected error' } } }),
+    )
+    renderModal()
+    const input = await screen.findByLabelText('Username')
+    fireEvent.change(input, { target: { value: 'sam' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByText('Login failed. Please try again.')).toBeTruthy()
   })
 })

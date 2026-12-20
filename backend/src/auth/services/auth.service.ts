@@ -49,8 +49,11 @@ export class AuthService {
       .toLowerCase();
     // Username-only sign-in is for local development and previews: once Google
     // sign-in is set up it is off unless turned on explicitly.
-    this.usernameLogin =
-      flag === 'true' ? true : flag === 'false' ? false : !google.enabled;
+    this.usernameLogin = ['true', '1', 'yes', 'on'].includes(flag)
+      ? true
+      : ['false', '0', 'no', 'off'].includes(flag)
+        ? false
+        : !google.enabled;
   }
 
   config(): AuthConfig {
@@ -97,6 +100,7 @@ export class AuthService {
           data: { username, googleSub: sub, email: email ?? null },
         });
       } catch (err) {
+        if ((err as { code?: string }).code !== 'P2002') throw err;
         // Same Google account signing in twice at once: use the other row.
         const raced = await this.prisma.user.findUnique({
           where: { googleSub: sub },

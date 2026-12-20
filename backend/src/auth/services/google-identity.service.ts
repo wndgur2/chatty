@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { OAuth2Client } from 'google-auth-library';
 
@@ -14,6 +14,7 @@ export type GoogleIdentity = {
 export class GoogleIdentityService {
   readonly clientId?: string;
   private readonly client = new OAuth2Client();
+  private readonly logger = new Logger(GoogleIdentityService.name);
 
   constructor(config: ConfigService) {
     this.clientId = config.get<string>('GOOGLE_CLIENT_ID')?.trim() || undefined;
@@ -37,7 +38,11 @@ export class GoogleIdentityService {
         audience: this.clientId,
       });
       payload = ticket.getPayload();
-    } catch {
+    } catch (err) {
+      // Wrong client id, clock skew and network trouble all end here.
+      this.logger.warn(
+        `Google ID token rejected: ${err instanceof Error ? err.message : String(err)}`,
+      );
       throw new UnauthorizedException('Google sign-in failed. Try again.');
     }
     if (!payload?.sub)

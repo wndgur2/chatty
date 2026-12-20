@@ -14,24 +14,35 @@ type LoginModalProps = {
   onSuccess?: () => void
 }
 
+/** The server's reason, when it is one sentence a person can read. */
 function serverMessage(err: unknown): string | undefined {
-  return (err as { response?: { data?: { message?: string } } })?.response?.data?.message
+  const message = (err as { response?: { data?: { message?: unknown } } })?.response?.data?.message
+  return typeof message === 'string' && message.trim() && message !== 'Unexpected error'
+    ? message
+    : undefined
 }
+
+// Google Sign-In is set up once per page; its callback reads the latest handler.
+let initializedFor: string | null = null
+let onCredential: (credential: string) => void = () => {}
 
 export default function LoginModal({ isOpen, onClose, onSuccess }: LoginModalProps) {
   const loginMutation = useLogin()
   const [username, setUsername] = useState('')
   const [googleError, setGoogleError] = useState('')
   const googleButton = useRef<HTMLDivElement>(null)
-  const { data: config, isLoading: configLoading } = useQuery({
+  const {
+    data: config,
+    isError: configFailed,
+    refetch: retryConfig,
+  } = useQuery({
     queryKey: ['auth-config'],
     queryFn: getAuthConfig,
     enabled: isOpen,
     staleTime: 5 * 60_000,
   })
   const googleClientId = config?.googleClientId ?? null
-  // Until the server answers, assume the old username form so nothing breaks.
-  const usernameLogin = config ? config.usernameLogin : !configLoading
+  const usernameLogin = config?.usernameLogin ?? false
 
   // Keep the latest handlers for Google's callback without re-rendering its button.
   const handlers = useRef({ loginMutation, onSuccess, onClose })
@@ -44,31 +55,38 @@ export default function LoginModal({ isOpen, onClose, onSuccess }: LoginModalPro
     let cancelled = false
     loadGoogleSignIn()
       .then((google) => {
-        if (cancelled || !googleButton.current) return
-        google.initialize({
-          client_id: googleClientId,
-          ux_mode: 'popup',
-          callback: ({ credential }) => {
-            if (!credential) return
-            const { loginMutation: mutation } = handlers.current
-            setGoogleError('')
-            mutation
-              .mutateAsync({ credential })
-              .then(() => {
-                handlers.current.onSuccess?.()
-                handlers.current.onClose()
-              })
-              .catch((err: unknown) =>
-                setGoogleError(serverMessage(err) ?? 'Google sign-in failed. Please try again.'),
-              )
-          },
-        })
-        google.renderButton(googleButton.current, {
+        const el = googleButton.current
+        if (cancelled || !el) return
+        onCredential = (credential) => {
+          setGoogleError('')
+          handlers.current.loginMutation
+            .mutateAsync({ credential })
+            .then(() => {
+              handlers.current.onSuccess?.()
+              handlers.current.onClose()
+            })
+            .catch((err: unknown) =>
+              setGoogleError(serverMessage(err) ?? 'Google sign-in failed. Please try again.'),
+            )
+        }
+        if (initializedFor !== googleClientId) {
+          google.initialize({
+            client_id: googleClientId,
+            ux_mode: 'popup',
+            callback: ({ credential }) => {
+              if (credential) onCredential(credential)
+            },
+          })
+          initializedFor = googleClientId
+        }
+        el.replaceChildren()
+        google.renderButton(el, {
           theme: 'outline',
           size: 'large',
           text: 'continue_with',
           shape: 'pill',
-          width: 320,
+          // Fits narrow phones: Google allows 200 to 400 pixels.
+          width: Math.max(200, Math.min(320, el.parentElement?.clientWidth || 320)),
         })
       })
       .catch((err: Error) => {
@@ -106,6 +124,19 @@ export default function LoginModal({ isOpen, onClose, onSuccess }: LoginModalPro
         Save your chatrooms across devices. Your current guest session will be merged into this
         account.
       </p>
+      {!config && !configFailed ? (
+        <p className="text-sm text-gray-500" aria-live="polite">
+          Loading sign-in options…
+        </p>
+      ) : null}
+      {configFailed && !config ? (
+        <div role="alert" className="flex items-center gap-3 text-sm text-red-600">
+          Could not load sign-in options.
+          <Button type="button" size="sm" variant="secondary" onClick={() => void retryConfig()}>
+            Retry
+          </Button>
+        </div>
+      ) : null}
       {googleClientId ? (
         <div className="flex flex-col items-center gap-2">
           <div ref={googleButton} className="min-h-[44px]" data-testid="google-signin" />

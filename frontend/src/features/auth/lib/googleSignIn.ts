@@ -27,8 +27,9 @@ export function loadGoogleSignIn(): Promise<GoogleId> {
     script.async = true
     script.onload = () => {
       const id = window.google?.accounts?.id
-      if (id) resolve(id)
-      else reject(new Error('Google sign-in did not load.'))
+      if (id) return resolve(id)
+      loading = undefined
+      reject(new Error('Google sign-in did not load.'))
     }
     script.onerror = () => {
       loading = undefined
