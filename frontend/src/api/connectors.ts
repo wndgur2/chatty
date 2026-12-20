@@ -22,6 +22,18 @@ export function connectConnector({
   })
 }
 
+export function startConnectorOAuth({
+  connectorId,
+  fields,
+}: {
+  connectorId: string
+  fields?: Record<string, string>
+}): Promise<{ url: string }> {
+  return apiClient.post(`/connectors/${encodeURIComponent(connectorId)}/oauth/start`, {
+    fields: fields ?? {},
+  })
+}
+
 export function disconnectConnector(connectorId: string): Promise<{ success: true }> {
   return apiClient.delete(`/connectors/${encodeURIComponent(connectorId)}`)
 }

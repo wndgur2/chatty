@@ -296,20 +296,29 @@ Send a message from the user to the AI. The assistant reply is **streamed over S
 
 ## 3A. AI Tool Connectors
 
-The AI can call external services (45 connectors: GitHub, Notion, Slack, Jira, Linear, Weather, ...) while it answers a user message. A user saves an API key once per connector, then turns connectors on per chatroom. Tools that change something (create an issue, send a message) run only when the chatroom allows actions for that connector. Proactive messages never use tools.
+The AI can call external services (45 connectors: GitHub, Notion, Slack, Jira, Linear, Weather, ...) while it answers a user message. A user connects a service once, then turns connectors on per chatroom. Each connector has an `authType`: `oauth` (the user signs in to the service in a popup), `key` (the service has no sign-in for apps, so the user pastes a key) or `none` (no account needed; public-data APIs use the operator's server keys). Tools that change something (create an issue, send a message) run only when the chatroom allows actions for that connector. Proactive messages never use tools.
 
 Keys are encrypted with AES-256-GCM using `CONNECTOR_SECRET_KEY`. Without that variable, `credentialsEnabled` is `false` and only connectors that need no key can be used.
 
 ### 3A.1 List connectors
 
 - **Method:** `GET /api/connectors`
-- **Response:** `{ "credentialsEnabled": true, "connectors": [ { "id", "name", "category", "description", "docsUrl", "authFields": [ { "key", "label", "secret", "optional", "placeholder", "helpText" } ], "tools": [ { "name", "description", "access": "read" | "write" } ], "requiresCredentials", "connected", "needsReconnect", "values": { /* saved non-secret fields only */ } } ] }`
+- **Response:** `{ "credentialsEnabled": true, "connectors": [ { "id", "name", "category", "description", "docsUrl", "authFields": [ { "key", "label", "secret", "optional", "placeholder", "helpText" } ], "tools": [ { "name", "description", "access": "read" | "write" } ], "requiresCredentials", "authType": "none" | "oauth" | "key", "preFields": [ /* asked before sign-in, e.g. Shopify store */ ], "connectedVia": "oauth" | "key" | null, "account": "name of the connected account" | null, "connected", "needsReconnect", "values": { /* saved non-secret fields only */ } } ] }`
 
 ### 3A.2 Save connector credentials
 
 - **Method:** `PUT /api/connectors/:connectorId`
 - **Body:** `{ "credentials": { "token": "..." } }` (keys from `authFields`). A blank secret field keeps the stored value, unless a non-secret field (such as a self-hosted URL) changed: then the secret must be entered again.
 - **Errors:** `400` unknown or missing field, `404` unknown connector, `503` when `CONNECTOR_SECRET_KEY` is not set.
+
+### 3A.2a Sign in to a connector (OAuth)
+
+- **Method:** `POST /api/connectors/:connectorId/oauth/start`
+- **Body:** `{ "fields": { "shop": "my-store.myshopify.com" } }` (only `preFields`; usually `{}`)
+- **Response:** `{ "url": "https://provider/authorize?..." }`. The frontend opens it in a popup. `state` is encrypted, bound to the user and connector, and expires in 10 minutes; PKCE is used where the provider supports it.
+- **Callback (public):** `GET /api/connectors/oauth/callback` exchanges the code, stores the encrypted token (and refresh token), and returns a page that posts `{ source: "chatty-connector", ok, connectorId, account, error }` to `window.opener` (target origin `PUBLIC_ORIGIN`) and closes itself.
+- **Trello (public):** `GET /api/connectors/oauth/fragment` reads the token from the URL fragment and posts it to `POST /api/connectors/oauth/fragment` `{ state, token }`.
+- **Errors:** `400` when sign-in is not available (unknown service, or its `*_CLIENT_ID`/`*_CLIENT_SECRET` or `CONNECTOR_SECRET_KEY` is not set) or a field is bad, `503` when `PUBLIC_ORIGIN` is not set.
 
 ### 3A.3 Remove connector credentials
 

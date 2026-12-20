@@ -6,9 +6,11 @@ export interface ModalProps {
   isOpen: boolean
   onClose: () => void
   title?: string
+  /** lg widens the dialog for lists and catalogs. */
+  size?: 'md' | 'lg'
 }
 
-export default function Modal({ children, isOpen, onClose, title }: ModalProps) {
+export default function Modal({ children, isOpen, onClose, title, size = 'md' }: ModalProps) {
   // Prevent body scroll when modal is open
   useEffect(() => {
     if (isOpen) {
@@ -41,7 +43,7 @@ export default function Modal({ children, isOpen, onClose, title }: ModalProps) 
       onClick={onClose}
     >
       <div
-        className={`bg-white rounded-xl shadow-xl w-full max-w-md flex flex-col max-h-[90vh] transition-all duration-300 ease-out ${
+        className={`bg-white rounded-xl shadow-xl w-full ${size === 'lg' ? 'max-w-2xl' : 'max-w-md'} flex flex-col max-h-[90vh] transition-all duration-300 ease-out ${
           isOpen ? 'opacity-100 scale-100 translate-y-0' : 'opacity-0 scale-95 translate-y-4'
         }`}
         onClick={(e) => e.stopPropagation()}
@@ -72,4 +74,3 @@ export default function Modal({ children, isOpen, onClose, title }: ModalProps) 
     </div>
   )
 }
-

@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { ConnectorCryptoService } from '../services/connector-crypto.service';
+import { ConnectorOAuthService } from '../services/connector-oauth.service';
 import { ConnectorsService } from '../services/connectors.service';
 import type { ConnectorsRepository } from '../repositories/connectors.repository';
 
@@ -33,6 +34,17 @@ function repo() {
     listChatroomConnectors: jest.fn().mockResolvedValue([]),
     replaceChatroomConnectors: jest.fn().mockResolvedValue([]),
   };
+}
+
+function oauthFor(
+  cryptoService: ConnectorCryptoService,
+  env: Record<string, string> = {},
+) {
+  return new ConnectorOAuthService(
+    { get: (k: string) => env[k] } as unknown as ConfigService,
+    cryptoService,
+    {} as ConnectorsRepository,
+  );
 }
 
 function storedCredentials(r: ReturnType<typeof repo>): string {
@@ -92,6 +104,7 @@ describe('ConnectorsService', () => {
     const service = new ConnectorsService(
       r as unknown as ConnectorsRepository,
       c,
+      oauthFor(c),
     );
 
     const res = await service.list(scope);
@@ -112,6 +125,7 @@ describe('ConnectorsService', () => {
     const service = new ConnectorsService(
       r as unknown as ConnectorsRepository,
       c,
+      oauthFor(c),
     );
 
     const view = await service.connect(scope, 'jira', {
@@ -145,6 +159,7 @@ describe('ConnectorsService', () => {
     const service = new ConnectorsService(
       r as unknown as ConnectorsRepository,
       c,
+      oauthFor(c),
     );
 
     await service.connect(scope, 'jira', {
@@ -171,6 +186,7 @@ describe('ConnectorsService', () => {
     const service = new ConnectorsService(
       r as unknown as ConnectorsRepository,
       c,
+      oauthFor(c),
     );
 
     await expect(
@@ -197,6 +213,7 @@ describe('ConnectorsService', () => {
     const service = new ConnectorsService(
       r as unknown as ConnectorsRepository,
       c,
+      oauthFor(c),
     );
 
     const list = await service.list(scope);
@@ -216,6 +233,7 @@ describe('ConnectorsService', () => {
     const service = new ConnectorsService(
       repo() as unknown as ConnectorsRepository,
       c,
+      oauthFor(c),
     );
     await expect(service.connect(scope, 'github', input)).rejects.toThrow(
       message,
@@ -226,6 +244,7 @@ describe('ConnectorsService', () => {
     const service = new ConnectorsService(
       repo() as unknown as ConnectorsRepository,
       c,
+      oauthFor(c),
     );
     await expect(service.connect(scope, 'nope', {})).rejects.toThrow(
       NotFoundException,
@@ -244,6 +263,7 @@ describe('ConnectorsService', () => {
     const service = new ConnectorsService(
       r as unknown as ConnectorsRepository,
       c,
+      oauthFor(c),
     );
 
     const res = await service.updateChatroomConnectors(scope, 3, {
@@ -275,6 +295,7 @@ describe('ConnectorsService', () => {
     const service = new ConnectorsService(
       r as unknown as ConnectorsRepository,
       c,
+      oauthFor(c),
     );
     await expect(
       service.updateChatroomConnectors(scope, 3, { connectors: [] }),

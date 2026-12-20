@@ -313,18 +313,35 @@ const ATLASSIAN_AUTH_FIELDS = [
   { key: 'api_token', label: 'API token', secret: true },
 ];
 
-function atlassian(ctx: ToolExecutionContext) {
+function atlassian(
+  ctx: ToolExecutionContext,
+  product: 'jira' | 'confluence' = 'jira',
+) {
   const host = normalizeHostUnder(
     ctx.credentials.site,
     '.atlassian.net',
     'Atlassian site',
   );
+  const web = `https://${host}`;
+  if (ctx.credentials.__auth === 'oauth') {
+    const cloudId = ctx.credentials.cloud_id ?? '';
+    if (!/^[0-9a-f-]{8,64}$/i.test(cloudId))
+      throw new Error('Atlassian sign-in is missing its site id.');
+    return {
+      base: `https://api.atlassian.com/ex/${product}/${cloudId}`,
+      web,
+      auth: { headers: bearer(ctx.credentials.token) },
+    };
+  }
   return {
-    base: `https://${host}`,
-    basicAuth: [ctx.credentials.email, ctx.credentials.api_token] as [
-      string,
-      string,
-    ],
+    base: web,
+    web,
+    auth: {
+      basicAuth: [ctx.credentials.email, ctx.credentials.api_token] as [
+        string,
+        string,
+      ],
+    },
   };
 }
 
@@ -385,11 +402,11 @@ export const jiraConnector = defineConnector({
         'jql',
       ]),
       async execute(args, ctx) {
-        const { base, basicAuth } = atlassian(ctx);
+        const { base, web, auth } = atlassian(ctx);
         const res = await ctx.http.request<{ issues: JiraIssue[] }>(
           `${base}/rest/api/3/search/jql`,
           {
-            basicAuth,
+            ...auth,
             followRedirects: false,
             query: {
               jql: requireString(args, 'jql'),
@@ -405,7 +422,7 @@ export const jiraConnector = defineConnector({
           assignee: i.fields.assignee?.displayName ?? null,
           priority: i.fields.priority?.name,
           updatedAt: i.fields.updated,
-          url: `${base}/browse/${i.key}`,
+          url: `${web}/browse/${i.key}`,
         }));
       },
     },
@@ -418,12 +435,12 @@ export const jiraConnector = defineConnector({
         ['issue_key'],
       ),
       async execute(args, ctx) {
-        const { base, basicAuth } = atlassian(ctx);
+        const { base, web, auth } = atlassian(ctx);
         const key = requireString(args, 'issue_key');
         const i = await ctx.http.request<JiraIssue>(
           `${base}/rest/api/3/issue/${enc(key)}`,
           {
-            basicAuth,
+            ...auth,
             followRedirects: false,
             query: {
               fields: 'summary,status,assignee,priority,updated,description',
@@ -436,7 +453,7 @@ export const jiraConnector = defineConnector({
           status: i.fields.status?.name,
           assignee: i.fields.assignee?.displayName ?? null,
           description: truncate(adfToText(i.fields.description).trim(), 4000),
-          url: `${base}/browse/${i.key}`,
+          url: `${web}/browse/${i.key}`,
         };
       },
     },
@@ -454,13 +471,13 @@ export const jiraConnector = defineConnector({
         ['project_key', 'summary'],
       ),
       async execute(args, ctx) {
-        const { base, basicAuth } = atlassian(ctx);
+        const { base, web, auth } = atlassian(ctx);
         const description = optionalString(args, 'description');
         const res = await ctx.http.request<{ key: string }>(
           `${base}/rest/api/3/issue`,
           {
             method: 'POST',
-            basicAuth,
+            ...auth,
             followRedirects: false,
             json: {
               fields: {
@@ -474,7 +491,7 @@ export const jiraConnector = defineConnector({
             },
           },
         );
-        return { key: res.key, url: `${base}/browse/${res.key}` };
+        return { key: res.key, url: `${web}/browse/${res.key}` };
       },
     },
     {
@@ -486,12 +503,12 @@ export const jiraConnector = defineConnector({
         ['issue_key', 'comment'],
       ),
       async execute(args, ctx) {
-        const { base, basicAuth } = atlassian(ctx);
+        const { base, auth } = atlassian(ctx);
         const res = await ctx.http.request<{ id: string }>(
           `${base}/rest/api/3/issue/${enc(requireString(args, 'issue_key'))}/comment`,
           {
             method: 'POST',
-            basicAuth,
+            ...auth,
             followRedirects: false,
             json: { body: textToAdf(requireString(args, 'comment')) },
           },
@@ -518,7 +535,7 @@ export const confluenceConnector = defineConnector({
         'query',
       ]),
       async execute(args, ctx) {
-        const { base, basicAuth } = atlassian(ctx);
+        const { base, web, auth } = atlassian(ctx, 'confluence');
         const term = requireString(args, 'query').replace(/["\\]/g, ' ');
         const res = await ctx.http.request<{
           results: {
@@ -528,7 +545,7 @@ export const confluenceConnector = defineConnector({
             lastModified?: string;
           }[];
         }>(`${base}/wiki/rest/api/search`, {
-          basicAuth,
+          ...auth,
           followRedirects: false,
           query: {
             cql: `type = page AND text ~ "${term}"`,
@@ -539,7 +556,7 @@ export const confluenceConnector = defineConnector({
           id: r.content?.id,
           title: r.content?.title,
           excerpt: truncate(stripHtml(r.excerpt ?? ''), 300),
-          url: r.url ? `${base}/wiki${r.url}` : undefined,
+          url: r.url ? `${web}/wiki${r.url}` : undefined,
           lastModified: r.lastModified,
         }));
       },
@@ -550,22 +567,20 @@ export const confluenceConnector = defineConnector({
       access: 'read',
       parameters: params({ page_id: { type: 'string' } }, ['page_id']),
       async execute(args, ctx) {
-        const { base, basicAuth } = atlassian(ctx);
+        const { base, web, auth } = atlassian(ctx, 'confluence');
         const res = await ctx.http.request<{
           id: string;
           title: string;
           body?: { storage?: { value: string } };
           _links?: { webui?: string };
         }>(`${base}/wiki/api/v2/pages/${enc(requireString(args, 'page_id'))}`, {
-          basicAuth,
+          ...auth,
           followRedirects: false,
           query: { 'body-format': 'storage' },
         });
         return {
           title: res.title,
-          url: res._links?.webui
-            ? `${base}/wiki${res._links.webui}`
-            : undefined,
+          url: res._links?.webui ? `${web}/wiki${res._links.webui}` : undefined,
           text: truncate(stripHtml(res.body?.storage?.value ?? ''), 6000),
         };
       },

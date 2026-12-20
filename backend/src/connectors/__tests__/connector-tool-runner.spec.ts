@@ -1,6 +1,7 @@
 import type { ConfigService } from '@nestjs/config';
 import type { ConnectorsRepository } from '../repositories/connectors.repository';
 import { ConnectorCryptoService } from '../services/connector-crypto.service';
+import { ConnectorOAuthService } from '../services/connector-oauth.service';
 import { ConnectorToolRunnerService } from '../services/connector-tool-runner.service';
 
 const crypto = new ConnectorCryptoService({
@@ -24,9 +25,15 @@ function setup(
       })),
     ),
   };
+  const oauth = new ConnectorOAuthService(
+    { get: () => undefined } as unknown as ConfigService,
+    crypto,
+    repository as unknown as ConnectorsRepository,
+  );
   const runner = new ConnectorToolRunnerService(
     repository as unknown as ConnectorsRepository,
     crypto,
+    oauth,
   );
   return { runner, repository };
 }

@@ -103,6 +103,13 @@ export interface Connector {
   description: string
   docsUrl: string
   requiresCredentials: boolean
+  /** none: ready to use; oauth: sign in with the service; key: paste a key. */
+  authType: 'none' | 'oauth' | 'key'
+  /** Asked before the sign-in page opens (e.g. a Shopify store). */
+  preFields: ConnectorAuthField[]
+  connectedVia: 'oauth' | 'key' | null
+  /** Account, workspace or site the connection belongs to. */
+  account: string | null
   hasWriteTools: boolean
   authFields: ConnectorAuthField[]
   tools: ConnectorTool[]

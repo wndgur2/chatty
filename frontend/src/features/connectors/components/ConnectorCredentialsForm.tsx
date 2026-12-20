@@ -1,33 +1,43 @@
 import { useState, type FormEvent } from 'react'
-import { ExternalLink } from 'lucide-react'
+import { ExternalLink, Lock } from 'lucide-react'
 import Button from '../../../shared/ui/Button'
 import Input from '../../../shared/ui/Input'
 import type { Connector } from '../../../types/api'
-import { useConnectConnector, useDisconnectConnector } from '../hooks/useConnectors'
+import { useConnectConnector } from '../hooks/useConnectors'
 import { apiErrorMessage } from '../lib/connectorUi'
 
 export interface ConnectorCredentialsFormProps {
   connector: Connector
   credentialsEnabled: boolean
+  /** key: paste an API key; pre-sign-in: details asked before the sign-in page. */
+  mode: 'key' | 'pre-sign-in'
+  onSignIn?: (fields: Record<string, string>) => void
   onDone: () => void
 }
 
 export default function ConnectorCredentialsForm({
   connector,
   credentialsEnabled,
+  mode,
+  onSignIn,
   onDone,
 }: ConnectorCredentialsFormProps) {
+  const fields = mode === 'key' ? connector.authFields : connector.preFields
   const [values, setValues] = useState<Record<string, string>>(() => ({
     ...connector.values,
   }))
   const [error, setError] = useState('')
   const connectMutation = useConnectConnector()
-  const disconnectMutation = useDisconnectConnector()
-  const isBusy = connectMutation.isPending || disconnectMutation.isPending
+  const isBusy = connectMutation.isPending
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
     setError('')
+    if (mode === 'pre-sign-in') {
+      const picked = Object.fromEntries(fields.map((f) => [f.key, values[f.key] ?? '']))
+      onSignIn?.(picked)
+      return
+    }
     try {
       await connectMutation.mutateAsync({
         connectorId: connector.id,
@@ -39,21 +49,9 @@ export default function ConnectorCredentialsForm({
     }
   }
 
-  const handleDisconnect = async () => {
-    setError('')
-    try {
-      await disconnectMutation.mutateAsync(connector.id)
-      onDone()
-    } catch (err) {
-      setError(apiErrorMessage(err, `Could not disconnect ${connector.name}.`))
-    }
-  }
-
   if (!credentialsEnabled) {
     return (
-      <p className="text-xs text-gray-500">
-        Connecting services that need a key is turned off on this server.
-      </p>
+      <p className="text-xs text-gray-500">Connecting accounts is turned off on this server.</p>
     )
   }
 
@@ -63,7 +61,26 @@ export default function ConnectorCredentialsForm({
       onSubmit={handleSubmit}
       aria-label={`${connector.name} credentials`}
     >
-      {connector.authFields.map((field) => {
+      {mode === 'key' ? (
+        <p className="text-xs text-gray-600">
+          {connector.name} does not offer sign-in for apps like Chatty. Create a key in your{' '}
+          {connector.name} account and paste it here.{' '}
+          <a
+            href={connector.docsUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-0.5 text-brand-600 hover:underline"
+          >
+            Get a key <ExternalLink className="h-3 w-3" />
+          </a>
+        </p>
+      ) : (
+        <p className="text-xs text-gray-600">
+          Tell us which {connector.name} account to open, then sign in there.
+        </p>
+      )}
+
+      {fields.map((field) => {
         const id = `connector-${connector.id}-${field.key}`
         const keepsStoredSecret = field.secret && connector.connected
         return (
@@ -75,6 +92,7 @@ export default function ConnectorCredentialsForm({
             <Input
               id={id}
               type={field.secret ? 'password' : 'text'}
+              autoComplete="off"
               className="h-9 text-sm"
               placeholder={keepsStoredSecret ? 'Saved. Leave blank to keep it.' : field.placeholder}
               value={values[field.key] ?? ''}
@@ -88,31 +106,20 @@ export default function ConnectorCredentialsForm({
         )
       })}
 
-      <a
-        href={connector.docsUrl}
-        target="_blank"
-        rel="noreferrer"
-        className="inline-flex items-center gap-1 text-xs text-brand-600 hover:underline"
-      >
-        Where do I get this? <ExternalLink className="h-3 w-3" />
-      </a>
-
       {error ? <p className="text-xs text-red-600">{error}</p> : null}
 
-      <div className="flex justify-end gap-2">
-        {connector.connected ? (
-          <Button
-            type="button"
-            variant="danger"
-            size="sm"
-            onClick={handleDisconnect}
-            disabled={isBusy}
-          >
-            Disconnect
-          </Button>
-        ) : null}
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1 text-[11px] text-gray-400">
+          <Lock className="h-3 w-3" /> Stored encrypted
+        </span>
         <Button type="submit" size="sm" disabled={isBusy}>
-          {connectMutation.isPending ? 'Saving...' : connector.connected ? 'Update' : 'Connect'}
+          {mode === 'pre-sign-in'
+            ? `Continue to ${connector.name}`
+            : connectMutation.isPending
+              ? 'Saving...'
+              : connector.connected
+                ? 'Update'
+                : 'Connect'}
         </Button>
       </div>
     </form>

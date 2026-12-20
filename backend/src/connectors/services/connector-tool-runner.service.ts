@@ -14,11 +14,8 @@ import type {
   ToolArgs,
 } from '../types/connector.types';
 import { ConnectorCryptoService } from './connector-crypto.service';
-import {
-  findConnector,
-  qualifiedToolName,
-  requiresCredentials,
-} from './connector-registry';
+import { ConnectorOAuthService } from './connector-oauth.service';
+import { findConnector, qualifiedToolName } from './connector-registry';
 
 const MAX_RESULT_CHARS = 6000;
 
@@ -51,6 +48,7 @@ export class ConnectorToolRunnerService {
   constructor(
     private readonly repository: ConnectorsRepository,
     private readonly crypto: ConnectorCryptoService,
+    private readonly oauth: ConnectorOAuthService,
   ) {
     this.http = createConnectorHttp();
   }
@@ -92,9 +90,21 @@ export class ConnectorToolRunnerService {
     for (const row of rows) {
       const connector = findConnector(row.connectorId);
       if (!connector) continue;
-      const credentials = credentialsById.get(connector.id) ?? {};
-      if (requiresCredentials(connector) && !credentialsById.has(connector.id))
+      const missing = this.oauth.missingFields(connector);
+      if (missing.length > 0 && !credentialsById.has(connector.id)) continue;
+      let credentials: Record<string, string>;
+      try {
+        credentials = await this.oauth.prepareCredentials(
+          connector,
+          scope,
+          credentialsById.get(connector.id),
+        );
+      } catch (err) {
+        this.logger.warn(
+          `Skipping ${connector.id}: could not refresh sign-in (${(err as Error).message})`,
+        );
         continue;
+      }
 
       const note = connector.authFields.some(
         (f) => f.key === 'description' && !f.secret,

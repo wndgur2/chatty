@@ -62,6 +62,11 @@ Shared branching, commits, and PR conventions: [`.cursor/skills/git/SKILL.md`](.
    RAG_RECENT_WINDOW="8"
    # Optional: enables AI tool connectors that need an API key (min 16 chars)
    CONNECTOR_SECRET_KEY="replace-with-another-strong-secret"
+   # Optional: "Connect" sign-in per service. Register an OAuth app with the
+   # redirect URL ${PUBLIC_ORIGIN}/api/connectors/oauth/callback
+   # (Trello: /api/connectors/oauth/fragment), then set e.g.
+   # GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET. Full list: deploy/.env.docker.example
+   # Optional: shared keys for public-data connectors, e.g. BRAVE_SEARCH_API_KEY
    RAG_TOP_K="5"
    RAG_MIN_SCORE="0.4"
    RAG_SNIPPET_CHARS="200"

@@ -257,6 +257,12 @@ export const githubConnector = defineConnector({
 
 /* ----------------------------------------------------------------- GitLab */
 
+function gitlabHeaders(ctx: ToolExecutionContext): Record<string, string> {
+  return ctx.credentials.__auth === 'oauth'
+    ? bearer(ctx.credentials.token)
+    : { 'PRIVATE-TOKEN': ctx.credentials.token };
+}
+
 async function gitlabBase(ctx: ToolExecutionContext): Promise<string> {
   const raw = ctx.credentials.base_url?.trim() || 'https://gitlab.com';
   if (raw.replace(/\/+$/, '') === 'https://gitlab.com')
@@ -325,7 +331,7 @@ export const gitlabConnector = defineConnector({
             last_activity_at: string;
           }[]
         >(`${await gitlabBase(ctx)}/projects`, {
-          headers: { 'PRIVATE-TOKEN': ctx.credentials.token },
+          headers: gitlabHeaders(ctx),
           publicHostOnly: true,
           query: {
             search: requireString(args, 'query'),
@@ -351,7 +357,7 @@ export const gitlabConnector = defineConnector({
         const res = await ctx.http.request<GitlabIssue[]>(
           `${await gitlabBase(ctx)}/issues`,
           {
-            headers: { 'PRIVATE-TOKEN': ctx.credentials.token },
+            headers: gitlabHeaders(ctx),
             publicHostOnly: true,
             query: {
               scope: 'assigned_to_me',
@@ -381,14 +387,14 @@ export const gitlabConnector = defineConnector({
         const base = await gitlabBase(ctx);
         const user = reviewer
           ? await ctx.http.request<{ id: number }>(`${base}/user`, {
-              headers: { 'PRIVATE-TOKEN': ctx.credentials.token },
+              headers: gitlabHeaders(ctx),
               publicHostOnly: true,
             })
           : undefined;
         const res = await ctx.http.request<GitlabIssue[]>(
           `${base}/merge_requests`,
           {
-            headers: { 'PRIVATE-TOKEN': ctx.credentials.token },
+            headers: gitlabHeaders(ctx),
             publicHostOnly: true,
             query: {
               state: 'opened',
@@ -419,7 +425,7 @@ export const gitlabConnector = defineConnector({
           `${await gitlabBase(ctx)}/projects/${enc(requireString(args, 'project'))}/issues`,
           {
             method: 'POST',
-            headers: { 'PRIVATE-TOKEN': ctx.credentials.token },
+            headers: gitlabHeaders(ctx),
             publicHostOnly: true,
             json: {
               title: requireString(args, 'title'),

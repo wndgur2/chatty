@@ -17,10 +17,16 @@ coverage: 30 or more popular services.
 - The chat model calls tools through Ollama tool calling during replies.
 - A frontend screen to connect and disconnect services, and a per-room toggle.
 
+- Round 2 (user ask: "click Connect, a window opens, just sign in; real-service
+  polish, with each app's icon"): services that offer OAuth connect through a
+  sign-in popup; public-data APIs use the operator's server keys so users need
+  nothing; only services without user sign-in keep a key form. Every app shows
+  its brand icon.
+
 ## Out of scope (this round)
 
-- OAuth sign-in flows (Google Calendar/Gmail/Drive, Spotify, Microsoft, Dropbox,
-  Salesforce). The first round uses API keys and personal access tokens only.
+- Google, Spotify, Microsoft, Dropbox and Salesforce connectors (not in the
+  catalog yet). Registering the OAuth apps themselves is the operator's job.
 - Tool use in proactive (scheduler-initiated) messages.
 - Fixing the username-only login. It is a known risk for stored credentials and
   is called out in the PR instead.
