@@ -1,6 +1,7 @@
 import { normalizeHostUnder } from '../http/connector-http';
 import type { ToolArgs, ToolExecutionContext } from '../types/connector.types';
 import {
+  pathSegment,
   bearer,
   defineConnector,
   limitArg,
@@ -13,7 +14,7 @@ import {
   truncate,
 } from './helpers';
 
-const enc = encodeURIComponent;
+const enc = pathSegment;
 
 /* ----------------------------------------------------------------- Notion */
 

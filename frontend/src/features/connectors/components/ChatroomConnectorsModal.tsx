@@ -52,7 +52,9 @@ export default function ChatroomConnectorsModal({
   const connectors = useMemo(() => catalogQuery.data?.connectors ?? [], [catalogQuery.data])
   const credentialsEnabled = catalogQuery.data?.credentialsEnabled ?? false
   const isLoading = catalogQuery.isLoading || roomQuery.isLoading
-  const isDirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved)
+  // Edits start only from the room's real saved list, never from a placeholder.
+  const roomLoaded = roomQuery.isSuccess
+  const isDirty = roomLoaded && draft !== null && JSON.stringify(draft) !== JSON.stringify(saved)
   const enabledCount = Object.keys(selection).length
 
   const grouped = useMemo(
@@ -73,6 +75,7 @@ export default function ChatroomConnectorsModal({
   }
 
   const setEnabled = (connectorId: string, enabled: boolean) => {
+    if (!roomLoaded) return
     setDraft((prev) => {
       const next = { ...(prev ?? saved) }
       if (enabled)
@@ -85,10 +88,12 @@ export default function ChatroomConnectorsModal({
   }
 
   const setAllowWrite = (connectorId: string, allowWrite: boolean) => {
+    if (!roomLoaded) return
     setDraft((prev) => ({ ...(prev ?? saved), [connectorId]: { allowWrite } }))
   }
 
   const handleSave = async () => {
+    if (!roomLoaded) return
     setError('')
     try {
       await updateMutation.mutateAsync({
@@ -152,6 +157,7 @@ export default function ChatroomConnectorsModal({
                     }
                     onEnabledChange={(enabled) => setEnabled(connector.id, enabled)}
                     onAllowWriteChange={(allow) => setAllowWrite(connector.id, allow)}
+                    locked={!roomLoaded}
                   />
                 ))}
               </ul>

@@ -1,5 +1,6 @@
 import type { ToolExecutionContext } from '../types/connector.types';
 import {
+  pathSegment,
   bearer,
   defineConnector,
   limitArg,
@@ -12,7 +13,7 @@ import {
   truncate,
 } from './helpers';
 
-const enc = encodeURIComponent;
+const enc = pathSegment;
 
 /* ----------------------------------------------------------- Brave Search */
 

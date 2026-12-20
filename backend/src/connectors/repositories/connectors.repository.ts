@@ -44,9 +44,20 @@ export class ConnectorsRepository {
         data: { credentials },
       });
     }
-    return this.prisma.connectorConnection.create({
-      data: { ...this.ownerWhere(scope), connectorId, credentials },
-    });
+    try {
+      return await this.prisma.connectorConnection.create({
+        data: { ...this.ownerWhere(scope), connectorId, credentials },
+      });
+    } catch (err) {
+      // A parallel request created the row first: update it instead.
+      if ((err as { code?: string }).code !== 'P2002') throw err;
+      const created = await this.findConnection(scope, connectorId);
+      if (!created) throw err;
+      return this.prisma.connectorConnection.update({
+        where: { id: created.id },
+        data: { credentials },
+      });
+    }
   }
 
   deleteConnection(scope: OwnerScope, connectorId: string) {

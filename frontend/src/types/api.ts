@@ -107,6 +107,8 @@ export interface Connector {
   authFields: ConnectorAuthField[]
   tools: ConnectorTool[]
   connected: boolean
+  /** Saved key can no longer be read on the server; connect again. */
+  needsReconnect: boolean
   connectedAt: string | null
   values: Record<string, string>
 }

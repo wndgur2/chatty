@@ -6,6 +6,8 @@ import {
   isPrivateAddress,
   normalizeHostUnder,
 } from '../http/connector-http';
+import { money } from '../catalog/business.connectors';
+import { pathSegment, ToolArgumentError } from '../catalog/helpers';
 
 function fakeFetch(status: number, body: string) {
   return jest.fn().mockResolvedValue(
@@ -116,16 +118,31 @@ describe('isPrivateAddress', () => {
     'fd00::1',
     'fe80::1',
     '::ffff:127.0.0.1',
+    '::ffff:7f00:1',
+    '::ffff:a9fe:a9fe',
+    '::ffff:a00:1',
+    '::127.0.0.1',
+    '64:ff9b::a00:5',
+    '64:ff9b:1::1',
+    '2002:a00:1::1',
+    'fe90::1',
+    'febf::1',
+    'fec0::1',
+    'ff02::1',
+    'not-an-ip',
   ])('treats %s as private', (ip) => {
     expect(isPrivateAddress(ip)).toBe(true);
   });
 
-  it.each(['8.8.8.8', '1.1.1.1', '2606:4700:4700::1111'])(
-    'treats %s as public',
-    (ip) => {
-      expect(isPrivateAddress(ip)).toBe(false);
-    },
-  );
+  it.each([
+    '8.8.8.8',
+    '1.1.1.1',
+    '2606:4700:4700::1111',
+    '::ffff:8.8.8.8',
+    '64:ff9b::808:808',
+  ])('treats %s as public', (ip) => {
+    expect(isPrivateAddress(ip)).toBe(false);
+  });
 });
 
 describe('assertPublicHttpsUrl', () => {
@@ -184,4 +201,75 @@ describe('normalizeHostUnder', () => {
       );
     },
   );
+});
+
+describe('IPv4 inside IPv6 URLs', () => {
+  it.each([
+    'https://[::ffff:127.0.0.1]/',
+    'https://[::ffff:169.254.169.254]/',
+    'https://[::ffff:10.0.0.1]:6333/',
+  ])('rejects %s', async (url) => {
+    await expect(assertPublicHttpsUrl(url)).rejects.toThrow('Private hosts');
+  });
+});
+
+describe('response size limit', () => {
+  it('stops reading a body after the limit', async () => {
+    const chunk = new Uint8Array(1_000_000).fill(97);
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += 1;
+        if (sent > 50) controller.close();
+        else controller.enqueue(chunk);
+      },
+    });
+    const http = createConnectorHttp(
+      jest.fn().mockResolvedValue(new Response(body, { status: 200 })),
+    );
+
+    const text = await http.request<string>('https://api.example.com/big');
+
+    expect(text.length).toBe(2_000_000);
+    expect(sent).toBeLessThan(10);
+  });
+});
+
+describe('publicHostOnly', () => {
+  it('sends user-supplied hosts through the pinned transport', async () => {
+    const normal = fakeFetch(200, '{}');
+    const pinned = fakeFetch(200, '{"ok":true}');
+    const http = createConnectorHttp(normal, pinned);
+
+    const res = await http.request('https://hooks.example.com/x', {
+      method: 'POST',
+      publicHostOnly: true,
+    });
+
+    expect(res).toEqual({ ok: true });
+    expect(normal).not.toHaveBeenCalled();
+    const init = (pinned.mock.calls[0] as [string, RequestInit])[1];
+    expect(init.redirect).toBe('error');
+  });
+});
+
+describe('pathSegment', () => {
+  it.each(['..', '.', '%2e%2e', '.%2E'])('refuses %s', (value) => {
+    expect(() => pathSegment(value)).toThrow(ToolArgumentError);
+  });
+
+  it('encodes normal segments', () => {
+    expect(pathSegment('a b/c')).toBe('a%20b%2Fc');
+    expect(pathSegment('README.md')).toBe('README.md');
+  });
+});
+
+describe('Stripe money', () => {
+  it.each([
+    [50000, 'krw', '50000 KRW'],
+    [1234, 'usd', '12.34 USD'],
+    [1500, 'kwd', '1.500 KWD'],
+  ])('formats %d %s', (amount, currency, expected) => {
+    expect(money(amount, currency)).toBe(expected);
+  });
 });

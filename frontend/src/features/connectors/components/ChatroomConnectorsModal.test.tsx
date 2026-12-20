@@ -28,6 +28,7 @@ function connector(overrides: Partial<Connector>): Connector {
     authFields: [],
     tools: [],
     connected: false,
+    needsReconnect: false,
     connectedAt: null,
     values: {},
     ...overrides,
@@ -51,6 +52,7 @@ const CATALOG = [
     requiresCredentials: true,
     hasWriteTools: true,
     connected: true,
+    needsReconnect: false,
     authFields: [{ key: 'token', label: 'Bot token', secret: true }],
   }),
 ]
@@ -143,5 +145,28 @@ describe('ChatroomConnectorsModal', () => {
     renderModal()
 
     expect(await screen.findByText(/cannot store keys/)).toBeTruthy()
+  })
+
+  it('keeps toggles locked while the room selection has not loaded', async () => {
+    api.getChatroomConnectors.mockReturnValue(new Promise(() => {}))
+    renderModal()
+
+    const weather = (await screen.findByLabelText('Use Weather')) as HTMLInputElement
+    expect(weather.disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('asks to reconnect when the saved key can no longer be read', async () => {
+    api.getConnectors.mockResolvedValue({
+      credentialsEnabled: true,
+      connectors: CATALOG.map((c) =>
+        c.id === 'slack' ? { ...c, connected: true, needsReconnect: true } : c,
+      ),
+    })
+    api.getChatroomConnectors.mockResolvedValue({ connectors: [] })
+    renderModal()
+
+    expect(await screen.findByText('Reconnect needed')).toBeTruthy()
+    expect((screen.getByLabelText('Use Slack') as HTMLInputElement).disabled).toBe(true)
   })
 })

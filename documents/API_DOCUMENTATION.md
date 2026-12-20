@@ -303,18 +303,18 @@ Keys are encrypted with AES-256-GCM using `CONNECTOR_SECRET_KEY`. Without that v
 ### 3A.1 List connectors
 
 - **Method:** `GET /api/connectors`
-- **Response:** `{ "credentialsEnabled": true, "connectors": [ { "id", "name", "category", "description", "docsUrl", "authFields": [ { "key", "label", "secret", "optional", "placeholder", "helpText" } ], "tools": [ { "name", "description", "access": "read" | "write" } ], "requiresCredentials", "connected", "values": { /* saved non-secret fields only */ } } ] }`
+- **Response:** `{ "credentialsEnabled": true, "connectors": [ { "id", "name", "category", "description", "docsUrl", "authFields": [ { "key", "label", "secret", "optional", "placeholder", "helpText" } ], "tools": [ { "name", "description", "access": "read" | "write" } ], "requiresCredentials", "connected", "needsReconnect", "values": { /* saved non-secret fields only */ } } ] }`
 
 ### 3A.2 Save connector credentials
 
 - **Method:** `PUT /api/connectors/:connectorId`
-- **Body:** `{ "credentials": { "token": "..." } }` (keys from `authFields`). A blank secret field keeps the stored value.
+- **Body:** `{ "credentials": { "token": "..." } }` (keys from `authFields`). A blank secret field keeps the stored value, unless a non-secret field (such as a self-hosted URL) changed: then the secret must be entered again.
 - **Errors:** `400` unknown or missing field, `404` unknown connector, `503` when `CONNECTOR_SECRET_KEY` is not set.
 
 ### 3A.3 Remove connector credentials
 
 - **Method:** `DELETE /api/connectors/:connectorId`
-- **Response:** `204`
+- **Response:** `200 { "success": true }`
 
 ### 3A.4 Get / set chatroom connectors
 

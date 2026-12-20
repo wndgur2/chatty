@@ -1,6 +1,7 @@
 import { assertPublicHttpsUrl } from '../http/connector-http';
 import type { ToolExecutionContext } from '../types/connector.types';
 import {
+  pathSegment,
   bearer,
   defineConnector,
   limitArg,
@@ -11,7 +12,7 @@ import {
   truncate,
 } from './helpers';
 
-const enc = encodeURIComponent;
+const enc = pathSegment;
 
 /* ----------------------------------------------------------------- GitHub */
 
@@ -261,7 +262,7 @@ async function gitlabBase(ctx: ToolExecutionContext): Promise<string> {
   if (raw.replace(/\/+$/, '') === 'https://gitlab.com')
     return 'https://gitlab.com/api/v4';
   const url = await assertPublicHttpsUrl(raw);
-  return `${url.origin}/api/v4`;
+  return `${url.origin}${url.pathname.replace(/\/+$/, '')}/api/v4`;
 }
 
 type GitlabIssue = {
@@ -325,7 +326,7 @@ export const gitlabConnector = defineConnector({
           }[]
         >(`${await gitlabBase(ctx)}/projects`, {
           headers: { 'PRIVATE-TOKEN': ctx.credentials.token },
-          followRedirects: false,
+          publicHostOnly: true,
           query: {
             search: requireString(args, 'query'),
             membership: true,
@@ -351,7 +352,7 @@ export const gitlabConnector = defineConnector({
           `${await gitlabBase(ctx)}/issues`,
           {
             headers: { 'PRIVATE-TOKEN': ctx.credentials.token },
-            followRedirects: false,
+            publicHostOnly: true,
             query: {
               scope: 'assigned_to_me',
               state: 'opened',
@@ -381,14 +382,14 @@ export const gitlabConnector = defineConnector({
         const user = reviewer
           ? await ctx.http.request<{ id: number }>(`${base}/user`, {
               headers: { 'PRIVATE-TOKEN': ctx.credentials.token },
-              followRedirects: false,
+              publicHostOnly: true,
             })
           : undefined;
         const res = await ctx.http.request<GitlabIssue[]>(
           `${base}/merge_requests`,
           {
             headers: { 'PRIVATE-TOKEN': ctx.credentials.token },
-            followRedirects: false,
+            publicHostOnly: true,
             query: {
               state: 'opened',
               scope: reviewer ? 'all' : 'assigned_to_me',
@@ -419,7 +420,7 @@ export const gitlabConnector = defineConnector({
           {
             method: 'POST',
             headers: { 'PRIVATE-TOKEN': ctx.credentials.token },
-            followRedirects: false,
+            publicHostOnly: true,
             json: {
               title: requireString(args, 'title'),
               description: optionalString(args, 'description'),

@@ -478,6 +478,50 @@ describe('MessagesService', () => {
     );
   });
 
+  it('keeps a record when generation fails after a tool already ran', async () => {
+    mockChatroomStateRepository.findById.mockResolvedValue({
+      id: 1n,
+      userId: 2n,
+      name: 'Room',
+      basePrompt: '',
+    });
+    mockMessagesRepository.findRecent.mockResolvedValue([
+      {
+        id: 1n,
+        chatroomId: 1n,
+        sender: 'user',
+        content: 'text Sam that I am late',
+        createdAt: new Date(),
+      },
+    ]);
+    const toolkit = {
+      definitions: [{ name: 'twilio__send_sms', description: 'x' }],
+      connectorNames: ['Twilio'],
+      calls: [] as { connectorId: string; tool: string; ok: boolean }[],
+      execute: jest.fn(),
+    };
+    mockConnectorToolRunner.buildForChatroom.mockResolvedValue(toolkit);
+    mockChatGenerationService.generate.mockImplementation(() => {
+      toolkit.calls.push({ connectorId: 'twilio', tool: 'send_sms', ok: true });
+      return Promise.reject(new Error('stream timeout'));
+    });
+    mockMessagesRepository.createMessage.mockResolvedValue({ id: 6n });
+
+    await service.processBackgroundMessage(1, false);
+
+    expect(mockMessagesRepository.createMessage).toHaveBeenCalledWith(
+      1n,
+      'ai',
+      expect.stringContaining('twilio send_sms: done'),
+      expect.objectContaining({
+        triggerContext: {
+          toolCalls: [{ connectorId: 'twilio', tool: 'send_sms', ok: true }],
+          generationFailed: true,
+        },
+      }),
+    );
+  });
+
   it('does not load connector tools for proactive messages', async () => {
     mockChatroomStateRepository.findById.mockResolvedValue({
       id: 1n,

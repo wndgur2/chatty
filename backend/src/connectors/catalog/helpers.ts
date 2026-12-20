@@ -106,3 +106,15 @@ export function stripHtml(html: string): string {
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
+
+/**
+ * Encodes one URL path segment. Dot segments are refused because URL parsing
+ * would resolve them and move the request to another API path.
+ */
+export function pathSegment(value: string | number | boolean): string {
+  const text = String(value);
+  if (text === '.' || text === '..' || /^(%2e|\.){1,2}$/i.test(text)) {
+    throw new ToolArgumentError(`Invalid path segment: ${text}`);
+  }
+  return encodeURIComponent(text);
+}

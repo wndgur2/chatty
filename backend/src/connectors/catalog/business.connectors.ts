@@ -1,6 +1,7 @@
 import { normalizeHostUnder } from '../http/connector-http';
 import type { ToolExecutionContext } from '../types/connector.types';
 import {
+  pathSegment,
   bearer,
   defineConnector,
   limitArg,
@@ -13,13 +14,25 @@ import {
   truncate,
 } from './helpers';
 
-const enc = encodeURIComponent;
+const enc = pathSegment;
 
 /* ----------------------------------------------------------------- Stripe */
 
 const STRIPE_API = 'https://api.stripe.com/v1';
-const money = (amount: number, currency: string) =>
-  `${(amount / 100).toFixed(2)} ${currency.toUpperCase()}`;
+// https://docs.stripe.com/currencies#zero-decimal and #three-decimal
+const STRIPE_ZERO_DECIMAL = new Set(
+  'bif clp djf gnf jpy kmf krw mga pyg rwf ugx vnd vuv xaf xof xpf'.split(' '),
+);
+const STRIPE_THREE_DECIMAL = new Set(['bhd', 'jod', 'kwd', 'omr', 'tnd']);
+export const money = (amount: number, currency: string) => {
+  const code = currency.toLowerCase();
+  const digits = STRIPE_ZERO_DECIMAL.has(code)
+    ? 0
+    : STRIPE_THREE_DECIMAL.has(code)
+      ? 3
+      : 2;
+  return `${(amount / 10 ** digits).toFixed(digits)} ${currency.toUpperCase()}`;
+};
 
 export const stripeConnector = defineConnector({
   id: 'stripe',

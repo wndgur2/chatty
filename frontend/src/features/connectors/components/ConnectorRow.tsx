@@ -11,6 +11,8 @@ export interface ConnectorRowProps {
   onToggleExpanded: () => void
   onEnabledChange: (enabled: boolean) => void
   onAllowWriteChange: (allowWrite: boolean) => void
+  /** True until the room's saved selection has loaded. */
+  locked?: boolean
 }
 
 function statusLabel(connector: Connector): {
@@ -19,6 +21,9 @@ function statusLabel(connector: Connector): {
 } {
   if (!connector.requiresCredentials) {
     return { text: 'No key needed', className: 'bg-gray-100 text-gray-600' }
+  }
+  if (connector.connected && connector.needsReconnect) {
+    return { text: 'Reconnect needed', className: 'bg-amber-50 text-amber-700' }
   }
   if (connector.connected) {
     return { text: 'Connected', className: 'bg-green-50 text-green-700' }
@@ -35,8 +40,10 @@ export default function ConnectorRow({
   onToggleExpanded,
   onEnabledChange,
   onAllowWriteChange,
+  locked = false,
 }: ConnectorRowProps) {
-  const usable = !connector.requiresCredentials || connector.connected
+  const usable =
+    !connector.requiresCredentials || (connector.connected && !connector.needsReconnect)
   const status = statusLabel(connector)
   const checkboxId = `connector-use-${connector.id}`
   const hasSettings = connector.authFields.length > 0
@@ -49,7 +56,7 @@ export default function ConnectorRow({
           type="checkbox"
           className="mt-1 h-4 w-4 accent-brand-600"
           checked={enabled}
-          disabled={!usable && !enabled}
+          disabled={locked || (!usable && !enabled)}
           onChange={(e) => onEnabledChange(e.target.checked)}
           aria-label={`Use ${connector.name}`}
         />
@@ -70,6 +77,7 @@ export default function ConnectorRow({
                 type="checkbox"
                 className="h-3.5 w-3.5 accent-brand-600"
                 checked={allowWrite}
+                disabled={locked}
                 onChange={(e) => onAllowWriteChange(e.target.checked)}
               />
               Allow actions (send, create or change things)

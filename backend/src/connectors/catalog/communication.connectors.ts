@@ -1,6 +1,7 @@
 import { assertPublicHttpsUrl } from '../http/connector-http';
 import type { ToolExecutionContext } from '../types/connector.types';
 import {
+  pathSegment,
   bearer,
   defineConnector,
   limitArg,
@@ -12,7 +13,7 @@ import {
   truncate,
 } from './helpers';
 
-const enc = encodeURIComponent;
+const enc = pathSegment;
 
 /* ------------------------------------------------------------------ Slack */
 
@@ -499,7 +500,7 @@ export const webhookConnector = defineConnector({
           args.data && typeof args.data === 'object' ? args.data : undefined;
         const res = await ctx.http.request<unknown>(url.toString(), {
           method: 'POST',
-          followRedirects: false,
+          publicHostOnly: true,
           json: {
             message: requireString(args, 'message'),
             data,

@@ -29,6 +29,8 @@ export type ConnectorView = {
   authFields: ConnectorDefinition['authFields'];
   tools: { name: string; description: string; access: string }[];
   connected: boolean;
+  /** Saved credentials can no longer be decrypted (secret key changed or unset). */
+  needsReconnect: boolean;
   connectedAt: string | null;
   /** Stored values of non-secret fields, so the form can show them. */
   values: Record<string, string>;
@@ -48,12 +50,16 @@ export class ConnectorsService {
     const byId = new Map(connections.map((c) => [c.connectorId, c]));
     const connectors = listConnectors().map((def) => {
       const connection = byId.get(def.id);
+      const decrypted = connection
+        ? this.tryDecrypt(connection.credentials)
+        : null;
       return this.toView(
         def,
         connection
           ? {
               updatedAt: connection.updatedAt,
-              values: this.publicValues(def, connection.credentials),
+              values: this.publicValues(def, decrypted ?? {}),
+              needsReconnect: decrypted === null,
             }
           : null,
       );
@@ -75,6 +81,15 @@ export class ConnectorsService {
     }
     const existing = await this.repository.findConnection(scope, connectorId);
     const previous = existing ? this.safeDecrypt(existing.credentials) : {};
+    // A stored secret is reused only while every non-secret field (such as a
+    // self-hosted URL) is unchanged, so a saved token cannot be pointed at a
+    // different host without typing it again.
+    const targetChanged = def.authFields.some((field) => {
+      if (field.secret) return false;
+      const next = input[field.key];
+      const nextValue = typeof next === 'string' ? next.trim() : '';
+      return nextValue !== (previous[field.key] ?? '');
+    });
 
     const allowed = new Set(def.authFields.map((f) => f.key));
     const unknown = Object.keys(input).filter((k) => !allowed.has(k));
@@ -91,7 +106,12 @@ export class ConnectorsService {
       let value = (raw ?? '').trim();
       // A blank secret on an existing connection keeps the stored value.
       if (!value && field.secret && previous[field.key]) {
-        value = previous[field.key];
+        if (targetChanged && !field.optional) {
+          throw new BadRequestException(
+            `Enter ${field.label} again: other connection details changed.`,
+          );
+        }
+        if (!targetChanged) value = previous[field.key];
       }
       if (value.length > MAX_CREDENTIAL_LENGTH) {
         throw new BadRequestException(`${field.label} is too long.`);
@@ -110,6 +130,7 @@ export class ConnectorsService {
     return this.toView(def, {
       updatedAt: saved.updatedAt,
       values: this.publicValues(def, values),
+      needsReconnect: false,
     });
   }
 
@@ -159,7 +180,11 @@ export class ConnectorsService {
     rows: { connectorId: string; allowWrite: boolean }[],
   ) {
     const connections = await this.repository.listConnections(scope);
-    const connected = new Set(connections.map((c) => c.connectorId));
+    const connected = new Set(
+      connections
+        .filter((c) => this.tryDecrypt(c.credentials) !== null)
+        .map((c) => c.connectorId),
+    );
     return {
       connectors: rows
         .map((row) => {
@@ -178,7 +203,11 @@ export class ConnectorsService {
 
   private toView(
     def: ConnectorDefinition,
-    connection: { updatedAt: Date; values: Record<string, string> } | null,
+    connection: {
+      updatedAt: Date;
+      values: Record<string, string>;
+      needsReconnect: boolean;
+    } | null,
   ): ConnectorView {
     return {
       id: def.id,
@@ -195,6 +224,7 @@ export class ConnectorsService {
         access: t.access,
       })),
       connected: connection !== null,
+      needsReconnect: connection?.needsReconnect ?? false,
       connectedAt: connection?.updatedAt.toISOString() ?? null,
       values: connection?.values ?? {},
     };
@@ -213,6 +243,15 @@ export class ConnectorsService {
       }
     }
     return result;
+  }
+
+  private tryDecrypt(payload: string): Record<string, string> | null {
+    if (!this.crypto.isConfigured()) return null;
+    try {
+      return this.crypto.decrypt(payload);
+    } catch {
+      return null;
+    }
   }
 
   private safeDecrypt(payload: string): Record<string, string> {

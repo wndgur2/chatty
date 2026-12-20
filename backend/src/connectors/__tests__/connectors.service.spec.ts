@@ -148,16 +148,63 @@ describe('ConnectorsService', () => {
     );
 
     await service.connect(scope, 'jira', {
-      site: 'new',
+      site: 'old',
       email: 'me@acme.com',
       api_token: '',
     });
 
     expect(c.decrypt(storedCredentials(r))).toEqual({
-      site: 'new',
+      site: 'old',
       email: 'me@acme.com',
       api_token: 'kept',
     });
+  });
+
+  it('asks for the secret again when the target host changes', async () => {
+    const r = repo();
+    r.findConnection.mockResolvedValue({
+      credentials: c.encrypt({
+        base_url: 'https://git.example.com',
+        token: 'glpat-kept',
+      }),
+    });
+    const service = new ConnectorsService(
+      r as unknown as ConnectorsRepository,
+      c,
+    );
+
+    await expect(
+      service.connect(scope, 'gitlab', {
+        base_url: 'https://evil.example',
+        token: '',
+      }),
+    ).rejects.toThrow('again');
+    expect(r.upsertConnection).not.toHaveBeenCalled();
+  });
+
+  it('flags saved credentials that can no longer be decrypted', async () => {
+    const r = repo();
+    r.listConnections.mockResolvedValue([
+      {
+        connectorId: 'github',
+        credentials: crypto('another-long-secret-key').encrypt({ token: 't' }),
+        updatedAt: new Date('2026-12-20T00:00:00Z'),
+      },
+    ]);
+    r.listChatroomConnectors.mockResolvedValue([
+      { connectorId: 'github', allowWrite: false },
+    ]);
+    const service = new ConnectorsService(
+      r as unknown as ConnectorsRepository,
+      c,
+    );
+
+    const list = await service.list(scope);
+    const github = list.connectors.find((x) => x.id === 'github')!;
+    expect(github.connected).toBe(true);
+    expect(github.needsReconnect).toBe(true);
+    const room = await service.getChatroomConnectors(scope, 3);
+    expect(room.connectors[0].ready).toBe(false);
   });
 
   it.each([
